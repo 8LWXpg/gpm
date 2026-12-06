@@ -8,11 +8,11 @@ Usage: gpm <COMMAND>
 
 Commands:
   init      Initialize the package manager, creating the necessary directories [aliases: i]
-  add       Add a new repository [aliases: a]
-  remove    Remove repositories [aliases: r]
-  list      List all repositories [aliases: l]
-  repo      Manage packages in a repository
-  type      Manage package types [aliases: t]
+  add       Add a new store [aliases: a]
+  remove    Remove stores [aliases: r]
+  list      List all stores [aliases: l]
+  store     Manage packages in a store
+  handler   Manage package handlers [aliases: h]
   generate  Generate shell completion scripts
   help      Print this message or the help of the given subcommand(s)
 
@@ -26,33 +26,33 @@ Options:
 create the necessary directories
 
 - `~/.gpm/`
-- `~/.gpm/repositories/`
+- `~/.gpm/stores/`
 - `~/.gpm/scripts/`
 
 ### `add`
 
-Add a new repository, default path is `~/.gpm/repositories/<NAME>`
+Add a new store, default path is `~/.gpm/stores/<NAME>`
 
 ```
 Usage: gpm add [OPTIONS] <NAME>
 
 Arguments:
-  <NAME>  Repository name
+  <NAME>  Store name
 
 Options:
-  -p, --path <PATH>  Repository path
+  -p, --path <PATH>  Store path
   -h, --help         Print help
 ```
 
 ### `remove`
 
-Remove repositories
+Remove stores
 
 ```
 Usage: gpm remove [NAME]...
 
 Arguments:
-  [NAME]...  Repository name
+  [NAME]...  Store name
 
 Options:
   -r, --registry  Remove registry only
@@ -61,41 +61,41 @@ Options:
 
 ### `list`
 
-List all repositories
+List all stores
 
-### `repo`
+### `store`
 
-Manage packages in a repository, detailed documentation [here](./repo.md)
+Manage packages in a store, detailed documentation [here](./store.md)
 
 ```
-Usage: gpm repo <NAME> <COMMAND>
+Usage: gpm store <NAME> <COMMAND>
 
 Commands:
-  add     Add a package to the repository [aliases: a]
-  remove  Remove packages in the repository [aliases: r]
-  update  Update packages in the repository [aliases: u]
-  clone   Clone packages in the repository to the current directory [aliases: c]
-  list    List all packages in the repository [aliases: l]
+  add     Add a package to the store [aliases: a]
+  remove  Remove packages in the store [aliases: r]
+  update  Update packages in the store [aliases: u]
+  clone   Clone packages in the store to the current directory [aliases: c]
+  list    List all packages in the store [aliases: l]
   help    Print this message or the help of the given subcommand(s)
 
 Arguments:
-  <NAME>  Repository name
+  <NAME>  Store name
 
 Options:
   -h, --help  Print help
 ```
 
-### `type`
+### `handler`
 
-Manage package types
+Manage package handlers
 
 ```
-Usage: gpm type <COMMAND>
+Usage: gpm handler <COMMAND>
 
 Commands:
-  add     Add a new package type [aliases: a]
-  remove  Remove package types [aliases: r]
-  list    List all package types [aliases: l]
+  add     Add a new package handler [aliases: a]
+  remove  Remove package handlers [aliases: r]
+  list    List all package handlers [aliases: l]
   help    Print this message or the help of the given subcommand(s)
 
 Options:

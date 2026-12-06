@@ -6,15 +6,15 @@ For something that feels like overkill to create standalone package manager, but
 
 ## Introduction
 
-`gpm` is a lightweight command runner and configuration manager that centralizes the information required to execute scripts across custom-defined package types. It simplifies managing reusable scripts, repositories, and execution environments in a structured and extensible way.
+`gpm` is a lightweight command runner and configuration manager that centralizes the information required to execute scripts across custom-defined package handlers. It simplifies managing reusable scripts, stores, and execution environments in a structured and extensible way.
 
 By default, `gpm` organizes your environment with the following directory layout:
 
 ```
 .gpm
-├── config.toml     - Stores global repository configuration
-├── types.toml      - Defines available package types and their shell arguments
-├── repositories    - Managed repositories and package data
+├── config.toml     - Stores global store configuration
+├── handlers.toml   - Defines available package handlers and their shell arguments
+├── stores          - Managed stores and package data
 │   └── dir
 │       ├── .editorconfig
 │       ├── FUNDING.yml
@@ -23,7 +23,7 @@ By default, `gpm` organizes your environment with the following directory layout
 │       ├── template.typ
 │       ├── version.toml    - Contains metadata and script arguments
 │       └── ISSUE_TEMPLATE
-└── scripts         - Script for all types defined in types.toml
+└── scripts         - Script for all handlers defined in handlers.toml
     ├── dir.ps1
     ├── exe.ps1
     ├── file.ps1
@@ -35,8 +35,8 @@ By default, `gpm` organizes your environment with the following directory layout
 
 ### Core Concept
 
-- Repository - A folder that stores packages
-- Package type - Defines how the package is handled handled by the script with the same name.
+- Store - A folder that stores packages
+- Handler - Defines how the package is handled by the script with the same name.
 
 ## Installation
 
@@ -64,63 +64,63 @@ cargo install --git https://github.com/8LWXpg/gpm.git
 gpm init
 ```
 
-### Add a new package type
+### Add a new package handler
 
 ```shell
-gpm type add <NAME> <EXT> <SHELL>
+gpm handler add <NAME> <EXT> <SHELL>
 ```
 
-Change your shell config at `~/.gpm/types.toml`.
+Change your shell config at `~/.gpm/handlers.toml`.
 
 > [!NOTE]
 > `EXT` is the file extension of the script file.
 
 ### Edit the script
 
-Script file is created at `~/.gpm/scripts/<NAME>.<EXT>`, see [here](./docs/type.md) for more information.
+Script file is created at `~/.gpm/scripts/<NAME>.<EXT>`, see [here](./docs/handler.md) for more information.
 
-### Add a new repository
+### Add a new store
 
 ```shell
 gpm add <NAME> 
 ```
 
-For more information see [here](./docs/repo.md).
+For more information see [here](./docs/store.md).
 
-### Add a package to the repository
+### Add a package to the store
 
 ```shell
-gpm repo <NAME> add <NAME> <TYPE> [ARGS]...
+gpm store <NAME> add <NAME> <HANDLER> [ARGS]...
 ```
 
 > [!IMPORTANT]
 > Package name must be the same as resulted package file/folder name in order to work properly.
 
-### Make an alias for the repo
+### Make an alias for the store
 
 ```shell
-alias <NAME>='gpm repo <NAME>'
+alias <NAME>='gpm store <NAME>'
 ```
 
 ## Features
 
 ### Download third party cargo subcommand instead of compile locally
 
-1. Add a new repository `gpm add cargo --path ~/.cargo/bin`
-2. Download the subcommand `gpm repo cargo add <NAME> <TYPE> [ARGS]...`
+1. Add a new store `gpm add cargo --path ~/.cargo/bin`
+2. Download the subcommand `gpm store cargo add <NAME> <HANDLER> [ARGS]...`
 
 ### Port packages
 
-1. Remove Tag field under `<repo>/version.toml` with `gpm repo <repo> remove-tag`
-2. Add a new repository.
-3. Copy the `<repo>/version.toml` to the new repository.
-4. Update all packages with `gpm repo <repo> update -a`
+1. Remove Tag field under `<store>/version.toml` with `gpm store <store> remove-tag`
+2. Add a new store.
+3. Copy the `<store>/version.toml` to the new store.
+4. Update all packages with `gpm store <store> update -a`
 
 ## Documentation
 
 - [Commands](./docs/commands.md)
-- [Repo](./docs/repo.md)
-- [Type](./docs/type.md)
+- [Store](./docs/store.md)
+- [Handler](./docs/handler.md)
 - [Script Example](./docs/script.md)
 
 ## Windows

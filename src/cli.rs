@@ -1,11 +1,11 @@
-pub mod args;
 mod add;
+pub mod args;
 mod complete;
+mod handler;
 mod init;
 mod list;
 mod remove;
-mod r#type;
+mod store;
 mod update;
-mod vault;
 
 pub(crate) use args::dispatch;

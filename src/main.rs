@@ -5,6 +5,8 @@ use std::process::ExitCode;
 mod cli;
 mod context;
 mod error;
+mod model;
+mod scopedir;
 mod ui;
 
 fn main() -> ExitCode {

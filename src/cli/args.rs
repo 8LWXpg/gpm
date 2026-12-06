@@ -1,9 +1,10 @@
 use std::path::PathBuf;
 use std::sync::LazyLock;
 
-use clap::{Args, Parser, Subcommand, builder::styling};
+use clap::builder::styling;
+use clap::{Args, Parser, Subcommand};
 
-use crate::cli::{add, complete, init, list, remove, r#type, update, vault};
+use crate::cli::{add, complete, handler, init, list, remove, store, update};
 use crate::error::Result;
 
 static ARGS: LazyLock<App> = LazyLock::new(|| App::parse());
@@ -11,8 +12,8 @@ static ARGS: LazyLock<App> = LazyLock::new(|| App::parse());
 pub fn dispatch() -> Result<()> {
 	match &ARGS.command {
 		TopCommand::Init(cmd) => init::init(cmd),
-		TopCommand::Vault(cmd) => vault::vault(cmd),
-		TopCommand::Type(cmd) => r#type::r#type(cmd),
+		TopCommand::Store(cmd) => store::store(cmd),
+		TopCommand::Handler(cmd) => handler::handler(cmd),
 		TopCommand::Add(cmd) => add::add(cmd),
 		TopCommand::Remove(cmd) => remove::remove(cmd),
 		TopCommand::Update(cmd) => update::update(cmd),
@@ -50,22 +51,22 @@ pub enum TopCommand {
 	#[clap(visible_alias = "i")]
 	Init(InitArgs),
 
-	/// Manage vaults
-	#[clap(subcommand, visible_alias = "v")]
+	/// Manage stores
+	#[clap(subcommand, visible_alias = "s")]
 	#[command(arg_required_else_help = true)]
-	Vault(VaultCommand),
+	Store(StoreCommand),
 
-	/// Manage package types
-	#[clap(subcommand, visible_alias = "t")]
+	/// Manage package handlers
+	#[clap(subcommand, visible_alias = "h")]
 	#[command(arg_required_else_help = true)]
-	Type(TypeCommand),
+	Handler(HandlerCommand),
 
-	/// Add a package to a vault
+	/// Add a package to a store
 	#[clap(visible_alias = "a")]
 	#[command(arg_required_else_help = true)]
 	Add(AddArgs),
 
-	/// Remove packages from a vault
+	/// Remove packages from a store
 	#[clap(visible_alias = "r")]
 	#[command(arg_required_else_help = true)]
 	Remove(RemoveArgs),
@@ -86,82 +87,82 @@ pub enum TopCommand {
 pub struct InitArgs {}
 
 #[derive(Debug, Subcommand)]
-pub enum VaultCommand {
-	/// Create a vault
+pub enum StoreCommand {
+	/// Create a store
 	#[clap(visible_alias = "a")]
 	#[command(arg_required_else_help = true)]
-	Add(VaultAddArgs),
+	Add(StoreAddArgs),
 
-	/// Remove vaults and delete their directories
+	/// Remove stores and delete their directories
 	#[clap(visible_alias = "r")]
 	#[command(arg_required_else_help = true)]
-	Remove(VaultRemoveArgs),
+	Remove(StoreRemoveArgs),
 
-	/// List all vaults
+	/// List all stores
 	#[clap(visible_alias = "l")]
 	List,
 }
 
 #[derive(Debug, Args)]
-pub struct VaultAddArgs {
-	/// Vault name
+pub struct StoreAddArgs {
+	/// Store name
 	pub name: String,
 
-	/// Vault directory [default: <home>/vaults/<NAME>]
+	/// Store directory [default: <home>/stores/<NAME>]
 	#[clap(short, long)]
 	pub path: Option<PathBuf>,
 }
 
 #[derive(Debug, Args)]
-pub struct VaultRemoveArgs {
-	/// Vault names
+pub struct StoreRemoveArgs {
+	/// Store names
 	#[clap(num_args = 1..)]
 	pub names: Vec<String>,
 }
 
 #[derive(Debug, Subcommand)]
-pub enum TypeCommand {
-	/// Create a type from the template
+pub enum HandlerCommand {
+	/// Create a handler from the template
 	#[clap(visible_alias = "a")]
 	#[command(arg_required_else_help = true)]
-	Add(TypeAddArgs),
+	Add(HandlerAddArgs),
 
-	/// Remove types and delete their scripts
+	/// Remove handlers and delete their scripts
 	#[clap(visible_alias = "r")]
 	#[command(arg_required_else_help = true)]
-	Remove(TypeRemoveArgs),
+	Remove(HandlerRemoveArgs),
 
-	/// List all types
+	/// List all handlers
 	#[clap(visible_alias = "l")]
 	List,
 }
 
 #[derive(Debug, Args)]
-pub struct TypeAddArgs {
-	/// Type name; creates <home>/scripts/<NAME>.lua
+pub struct HandlerAddArgs {
+	/// Handler name; creates <home>/scripts/<NAME>.lua
 	pub name: String,
 }
 
 #[derive(Debug, Args)]
-pub struct TypeRemoveArgs {
-	/// Type names
+pub struct HandlerRemoveArgs {
+	/// Handler names
 	#[clap(num_args = 1..)]
 	pub names: Vec<String>,
 }
 
 #[derive(Debug, Args)]
 pub struct AddArgs {
-	/// Package id (the file/folder name inside the vault)
+	/// Package id (the file/folder name inside the store)
 	pub id: String,
 
-	/// Package type
-	pub r#type: String,
+	/// Package handler
+	pub handler: String,
 
-	/// Vault to add to
+	/// Store to add to
 	#[clap(short, long)]
-	pub vault: String,
+	pub store: String,
 
-	/// Type-specific options, parsed against the options the type declares
+	/// Handler-specific options, parsed against the options the handler declares
 	#[clap(trailing_var_arg = true, allow_hyphen_values = true)]
 	pub options: Vec<String>,
 }
@@ -172,9 +173,9 @@ pub struct RemoveArgs {
 	#[clap(num_args = 1..)]
 	pub ids: Vec<String>,
 
-	/// Vault to remove from
+	/// Store to remove from
 	#[clap(short, long)]
-	pub vault: String,
+	pub store: String,
 }
 
 #[derive(Debug, Args)]
@@ -182,9 +183,9 @@ pub struct UpdateArgs {
 	/// Package ids; with none and without `--all`, only check for updates
 	pub ids: Vec<String>,
 
-	/// Vault to use [default: all vaults]
+	/// Store to use [default: all stores]
 	#[clap(short, long)]
-	pub vault: Option<String>,
+	pub store: Option<String>,
 
 	/// Update every outdated package
 	#[clap(short, long)]
@@ -193,9 +194,9 @@ pub struct UpdateArgs {
 
 #[derive(Debug, Args)]
 pub struct ListArgs {
-	/// Vault to list [default: all vaults]
+	/// Store to list [default: all stores]
 	#[clap(short, long)]
-	pub vault: Option<String>,
+	pub store: Option<String>,
 }
 
 #[derive(Debug, Args)]

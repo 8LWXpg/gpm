@@ -7,10 +7,10 @@ pub use anyhow::Result;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-	#[error("vault '{0}' does not exist")]
-	VaultNotFound(String),
-	#[error("vault '{0}' already exists")]
-	VaultExists(String),
+	#[error("store '{0}' does not exist")]
+	StoreNotFound(String),
+	#[error("store '{0}' already exists")]
+	StoreExists(String),
 	#[error("directory '{}' already exists", .0.display())]
 	DirExists(PathBuf),
 	#[error("package '{0}' does not exist")]
@@ -19,11 +19,11 @@ pub enum Error {
 	PackageExists(String),
 	#[error("invalid package id '{0}'")]
 	InvalidId(String),
-	#[error("type '{0}' does not exist")]
-	TypeNotFound(String),
-	#[error("type '{0}' already exists")]
-	TypeExists(String),
-	#[error("type '{name}' targets api {found}, host supports {supported}")]
+	#[error("handler '{0}' does not exist")]
+	HandlerNotFound(String),
+	#[error("handler '{0}' already exists")]
+	HandlerExists(String),
+	#[error("handler '{name}' targets api {found}, host supports {supported}")]
 	UnsupportedApi { name: String, found: u32, supported: u32 },
 	#[error("required tool '{0}' not found")]
 	MissingTool(String),
