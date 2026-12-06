@@ -179,7 +179,7 @@ pub struct RemoveArgs {
 
 #[derive(Debug, Args)]
 pub struct UpdateArgs {
-	/// Package ids; with none and without --all, only check for updates
+	/// Package ids; with none and without `--all`, only check for updates
 	pub ids: Vec<String>,
 
 	/// Vault to use [default: all vaults]
