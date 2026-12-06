@@ -1,7 +1,8 @@
-//! Handling package type configuration file at TYPES_CONFIG.
+//! Handling package type configuration file at CTX.types_config.
 
 use super::util::{prompt, sort_keys};
-use crate::{SCRIPT_ROOT, TYPES_CONFIG, add, error, remove};
+use crate::context::CTX;
+use crate::{add, error, remove};
 
 use anyhow::{Result, bail};
 use colored::Colorize;
@@ -80,10 +81,10 @@ impl TypeConfig {
 
 	/// Load the configuration, or calls `new()` if it doesn't exist.
 	pub fn load() -> Result<Self> {
-		if !TYPES_CONFIG.exists() {
+		if !CTX.types_config.exists() {
 			Ok(Self::new())
 		} else {
-			toml::from_str::<TomlTypeConfig>(&fs::read_to_string(&*TYPES_CONFIG)?)
+			toml::from_str::<TomlTypeConfig>(&fs::read_to_string(&CTX.types_config)?)
 				.map(|c| c.into())
 				.map_err(Into::into)
 		}
@@ -91,17 +92,13 @@ impl TypeConfig {
 
 	/// Save the configuration.
 	pub fn save(self) -> Result<()> {
-		fs::write(
-			&*TYPES_CONFIG,
-			toml::to_string(&TomlTypeConfig::from(self))?,
-		)
-		.map_err(Into::into)
+		fs::write(&CTX.types_config, toml::to_string(&TomlTypeConfig::from(self))?).map_err(Into::into)
 	}
 
 	/// Add a new type.
 	pub fn add(&mut self, name: String, ext: String, shell: String) -> Result<()> {
 		if let Entry::Vacant(e) = self.types.entry(name.clone()) {
-			let path = SCRIPT_ROOT.join(format!("{name}.{ext}"));
+			let path = CTX.scripts_dir.join(format!("{name}.{ext}"));
 			if !path.exists() {
 				File::create(path)?;
 			}
@@ -117,19 +114,17 @@ impl TypeConfig {
 	pub fn remove(&mut self, names: Vec<String>) {
 		for name in names {
 			match self.types.remove(&name) {
-				Some(r#type) => {
-					match fs::remove_file(SCRIPT_ROOT.join(&name).with_extension(&r#type.ext)) {
-						Ok(_) => remove!("{}", name.bright_cyan()),
-						Err(e) => {
-							error!(e);
-							match prompt("Remove from registry?") {
-								Ok(true) => remove!("{}", name.bright_cyan()),
-								Ok(false) => {}
-								Err(e) => error!(e),
-							}
+				Some(r#type) => match fs::remove_file(CTX.scripts_dir.join(&name).with_extension(&r#type.ext)) {
+					Ok(_) => remove!("{}", name.bright_cyan()),
+					Err(e) => {
+						error!(e);
+						match prompt("Remove from registry?") {
+							Ok(true) => remove!("{}", name.bright_cyan()),
+							Ok(false) => {}
+							Err(e) => error!(e),
 						}
 					}
-				}
+				},
 				None => error!("type '{}' does not exist", name.bright_yellow()),
 			}
 		}
@@ -166,7 +161,7 @@ impl TypeConfig {
 		};
 		let mut cmd = std::process::Command::new(shell);
 		cmd.current_dir(repo_path).args(shell_args.iter());
-		cmd.arg(SCRIPT_ROOT.join(type_name).with_extension(&prop.ext))
+		cmd.arg(CTX.scripts_dir.join(type_name).with_extension(&prop.ext))
 			.arg("-n")
 			.arg(name);
 		if let Some(cwd) = cwd {
@@ -210,13 +205,7 @@ impl fmt::Display for TypeConfig {
 		writeln!(&mut tw, "{}", "Shell:".bright_green()).unwrap();
 		let btree_map: BTreeMap<_, _> = self.shell.iter().collect();
 		for (name, args) in &btree_map {
-			writeln!(
-				&mut tw,
-				"  {}\t{}",
-				name.bright_cyan(),
-				args.join(" ").bright_purple()
-			)
-			.unwrap();
+			writeln!(&mut tw, "  {}\t{}", name.bright_cyan(), args.join(" ").bright_purple()).unwrap();
 		}
 
 		writeln!(&mut tw, "{}", "Types:".bright_green()).unwrap();
@@ -231,11 +220,7 @@ impl fmt::Display for TypeConfig {
 			.unwrap();
 		}
 		tw.flush().unwrap();
-		write!(
-			f,
-			"{}",
-			String::from_utf8(tw.into_inner().unwrap()).unwrap()
-		)
+		write!(f, "{}", String::from_utf8(tw.into_inner().unwrap()).unwrap())
 	}
 }
 

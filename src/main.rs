@@ -1,8 +1,12 @@
+mod cli;
 mod config;
+mod context;
+mod error;
 
 use crate::config::main::Config;
 use crate::config::repository::RepoConfig;
 use crate::config::r#type::TypeConfig;
+use crate::context::CTX;
 
 use clap::CommandFactory;
 use clap::{Args, Parser, Subcommand, builder::styling};
@@ -10,16 +14,7 @@ use clap_complete::Shell;
 use colored::Colorize;
 use path_clean::PathClean;
 use std::path::PathBuf;
-use std::sync::LazyLock;
 use std::{env, fs, io, process};
-
-static GPM_HOME: LazyLock<PathBuf> = LazyLock::new(|| dirs::home_dir().unwrap().join(".gpm"));
-static GPM_CONFIG: LazyLock<PathBuf> = LazyLock::new(|| GPM_HOME.join("config.toml"));
-/// config for each repository
-static REPO_CONFIG: &str = "version.toml";
-static REPO_PATH: LazyLock<PathBuf> = LazyLock::new(|| GPM_HOME.join("repositories"));
-static SCRIPT_ROOT: LazyLock<PathBuf> = LazyLock::new(|| GPM_HOME.join("scripts"));
-static TYPES_CONFIG: LazyLock<PathBuf> = LazyLock::new(|| GPM_HOME.join("types.toml"));
 
 // region: clap macros
 #[derive(Debug, Parser)]
@@ -228,14 +223,14 @@ fn main() {
 
 	match args.command {
 		TopCommand::Init => {
-			if !GPM_HOME.exists() {
-				fs::create_dir(&*GPM_HOME).unwrap_or_else(error_exit0);
+			if !CTX.home.exists() {
+				fs::create_dir(&CTX.home).unwrap_or_else(error_exit0);
 			}
-			if !REPO_PATH.exists() {
-				fs::create_dir(&*REPO_PATH).unwrap_or_else(error_exit0);
+			if !CTX.vaults_dir.exists() {
+				fs::create_dir(&CTX.vaults_dir).unwrap_or_else(error_exit0);
 			}
-			if !SCRIPT_ROOT.exists() {
-				fs::create_dir(&*SCRIPT_ROOT).unwrap_or_else(error_exit0);
+			if !CTX.scripts_dir.exists() {
+				fs::create_dir(&CTX.scripts_dir).unwrap_or_else(error_exit0);
 			}
 		}
 		TopCommand::Add { name, path } => match Config::load() {
@@ -245,7 +240,7 @@ fn main() {
 						name.clone(),
 						&match path {
 							Some(p) => env::current_dir().unwrap().join(p).clean(),
-							None => REPO_PATH.join(&name),
+							None => CTX.vaults_dir.join(&name),
 						},
 					)
 					.unwrap_or_else(error_exit0);
@@ -269,7 +264,7 @@ fn main() {
 			Err(e) => error_exit0(e),
 		},
 		TopCommand::Repo(repo) => {
-			let repo_cfg_path = &config::main::get_repo_path(&repo.name).join(REPO_CONFIG);
+			let repo_cfg_path = &config::main::get_repo_path(&repo.name).join(CTX.vault_config);
 			match RepoConfig::load(repo_cfg_path) {
 				Ok(mut repo_cfg) => {
 					match repo.command {
@@ -331,8 +326,6 @@ fn main() {
 				Err(e) => error_exit0(e),
 			},
 		},
-		TopCommand::Generate { shell } => {
-			clap_complete::generate(shell, &mut App::command(), "gpm", &mut io::stdout())
-		}
+		TopCommand::Generate { shell } => clap_complete::generate(shell, &mut App::command(), "gpm", &mut io::stdout()),
 	}
 }

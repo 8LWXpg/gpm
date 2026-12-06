@@ -2,7 +2,8 @@
 
 use super::r#type::TypeConfig;
 use super::util::{prompt, sort_keys};
-use crate::{REPO_PATH, add, clone, error, remove};
+use crate::context::CTX;
+use crate::{add, clone, error, remove};
 
 use anyhow::{Result, anyhow, bail};
 use colored::Colorize;
@@ -67,7 +68,7 @@ impl RepoConfig {
 		Self {
 			packages: HashMap::new(),
 			type_config: TypeConfig::load().expect("failed to load type config"),
-			path: REPO_PATH.join(path).into_boxed_path(),
+			path: CTX.vaults_dir.join(path).into_boxed_path(),
 		}
 	}
 
@@ -90,13 +91,7 @@ impl RepoConfig {
 	}
 
 	/// Add a package and execute the script.
-	pub fn add(
-		&mut self,
-		name: String,
-		r#type: String,
-		args: Box<[String]>,
-		cwd: bool,
-	) -> Result<()> {
+	pub fn add(&mut self, name: String, r#type: String, args: Box<[String]>, cwd: bool) -> Result<()> {
 		if let Entry::Vacant(e) = self.packages.entry(name.clone()) {
 			let mut package = Package::new(r#type.clone(), args.clone(), cwd);
 			package.add(&name, &self.path, &self.type_config)?;
@@ -163,9 +158,7 @@ impl RepoConfig {
 			match self.packages.get_mut(&name) {
 				Some(package) => package
 					.add(&name, &self.path, &self.type_config)
-					.unwrap_or_else(|e| {
-						error!("failed to update package '{}' {}", name.bright_yellow(), e)
-					}),
+					.unwrap_or_else(|e| error!("failed to update package '{}' {}", name.bright_yellow(), e)),
 				None => error!("package '{}' does not exist", name.bright_yellow()),
 			}
 		}
@@ -176,9 +169,7 @@ impl RepoConfig {
 		for (name, package) in &mut self.packages {
 			package
 				.add(name, &self.path, &self.type_config)
-				.unwrap_or_else(|e| {
-					error!("failed to update package '{}' {}", name.bright_yellow(), e)
-				});
+				.unwrap_or_else(|e| error!("failed to update package '{}' {}", name.bright_yellow(), e));
 		}
 	}
 
@@ -227,11 +218,7 @@ impl fmt::Display for RepoConfig {
 			.unwrap();
 		}
 		tw.flush().unwrap();
-		write!(
-			f,
-			"{}",
-			String::from_utf8(tw.into_inner().unwrap()).unwrap()
-		)
+		write!(f, "{}", String::from_utf8(tw.into_inner().unwrap()).unwrap())
 	}
 }
 

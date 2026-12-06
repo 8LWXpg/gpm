@@ -1,13 +1,12 @@
 [package]
 name = "gpm"
 version = "0.6.1"
-authors = ["8LWXpg"]
-description = "A fully customizable general purpose package manager "
-license = "MIT"
-repository = "https://github.com/8LWXpg/gpm"
-readme = "README.md"
 edition = "2024"
 rust-version = "1.88.0"
+description = "A fully customizable general purpose package manager "
+readme = "README.md"
+repository = "https://github.com/8LWXpg/gpm"
+license = "MIT"
 
 [package.metadata.binstall]
 pkg-url = "{ repo }/releases/download/v{ version }/{ name }-{ target }{ archive-suffix }"
@@ -15,19 +14,28 @@ bin-dir = "{ name }-{ target }/{ bin }{ binary-ext }"
 pkg-fmt = "zip"
 disabled-strategies = ["quick-install", "compile"]
 
-[profile.release]
-codegen-units = 1
-lto = true
-opt-level = "s"
-panic = "abort"
-
 [dependencies]
 anyhow = "1.0.98"
-clap = { version = "4.5.37", features = ["derive", "color"] }
-clap_complete = "4.5.50"
+clap = { version = "4.5.37", features = ["color", "derive"] }
+clap_complete = "4.6.12"
 colored = "3.0.0"
 dirs = "6.0.0"
+glob = "0.3.4"
+mlua = { version = "0.12.3", features = ["lua54", "vendored"] }
 path-clean = "1.0.1"
 serde = { version = "1.0.219", features = ["derive"] }
+sha2 = "0.11.3"
 tabwriter = { version = "1.4.1", features = ["ansi_formatting"] }
+thiserror = "2.0.21"
 toml = "0.8.22"
+ureq = { version = "3.6.0", features = ["json"] }
+which = "8.0.7"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+codegen-units = 1

@@ -1,8 +1,9 @@
-//! Handling main configuration file at GPM_CONFIG.
+//! Handling main configuration file at CTX.gpm_config.
 
 use super::repository;
 use super::util::{prompt, sort_keys};
-use crate::{GPM_CONFIG, REPO_CONFIG, REPO_PATH, add, error, remove};
+use crate::context::CTX;
+use crate::{add, error, remove};
 
 use anyhow::{Result, bail};
 use colored::Colorize;
@@ -61,10 +62,10 @@ impl Config {
 
 	/// Load the configuration, or calls `new()` if it doesn't exist.
 	pub fn load() -> Result<Self> {
-		if !GPM_CONFIG.exists() {
+		if !CTX.registry.exists() {
 			Ok(Self::new())
 		} else {
-			toml::from_str::<TomlConfig>(&fs::read_to_string(&*GPM_CONFIG)?)
+			toml::from_str::<TomlConfig>(&fs::read_to_string(&CTX.registry)?)
 				.map(Into::into)
 				.map_err(Into::into)
 		}
@@ -72,7 +73,7 @@ impl Config {
 
 	/// Save the configuration.
 	pub fn save(self) -> Result<()> {
-		fs::write(&*GPM_CONFIG, toml::to_string(&TomlConfig::from(self))?).map_err(Into::into)
+		fs::write(&CTX.registry, toml::to_string(&TomlConfig::from(self))?).map_err(Into::into)
 	}
 
 	/// Add a repository to the configuration.
@@ -96,12 +97,7 @@ impl Config {
 					Ok(()) => remove!(
 						"{}\t{}",
 						name.bright_cyan(),
-						self.repositories
-							.remove(&name)
-							.unwrap()
-							.path
-							.to_str()
-							.unwrap()
+						self.repositories.remove(&name).unwrap().path.to_str().unwrap()
 					),
 					Err(e) => {
 						error!("failed to remove package '{}' {}", name.bright_yellow(), e);
@@ -109,12 +105,7 @@ impl Config {
 							Ok(true) => remove!(
 								"{}\t{}",
 								name.bright_cyan(),
-								self.repositories
-									.remove(&name)
-									.unwrap()
-									.path
-									.to_str()
-									.unwrap()
+								self.repositories.remove(&name).unwrap().path.to_str().unwrap()
 							),
 							Ok(false) => {}
 							Err(e) => error!("{}", e),
@@ -155,13 +146,7 @@ impl fmt::Display for Config {
 		writeln!(&mut tw, "{}", "Repositories:".bright_green()).unwrap();
 		let btree_map: BTreeMap<_, _> = self.repositories.iter().collect();
 		for (name, ns) in &btree_map {
-			writeln!(
-				&mut tw,
-				"  {}\t{}",
-				name.bright_cyan(),
-				ns.path.to_str().unwrap()
-			)
-			.unwrap();
+			writeln!(&mut tw, "  {}\t{}", name.bright_cyan(), ns.path.to_str().unwrap()).unwrap();
 		}
 		tw.flush().unwrap();
 		let result = String::from_utf8(tw.into_inner().unwrap()).unwrap();
@@ -185,10 +170,10 @@ impl RepositoryProp {
 	/// Create a new repository property, creating the repository directory and configuration file.
 	fn new(path: &Path) -> Result<Self> {
 		fs::create_dir_all(path)?;
-		let cfg_path = path.join(REPO_CONFIG);
+		let cfg_path = path.join(CTX.vault_config);
 		repository::RepoConfig::new(path).save(&cfg_path)?;
 		Ok(Self {
-			path: REPO_PATH.join(path).into_boxed_path(),
+			path: CTX.vaults_dir.join(path).into_boxed_path(),
 		})
 	}
 
