@@ -10,14 +10,12 @@ pub static CTX: LazyLock<Context> = LazyLock::new(Context::default);
 pub struct Context {
 	/// `$GPM_HOME` if set, otherwise `~/.gpm`.
 	pub home: PathBuf,
-	/// Global store registry.
+	/// Global store registry, `<home>/config.toml`.
 	pub registry: PathBuf,
-	pub store_config: &'static str,
 	/// Default parent of newly created stores.
 	pub stores_dir: PathBuf,
-	/// Handler scripts, `<name>.lua`.
-	pub scripts_dir: PathBuf,
-	pub handlers_config: PathBuf,
+	/// Handler scripts, `<home>/scripts`.
+	pub handlers_dir: PathBuf,
 	/// Definition files for the editor (`meta.lua`).
 	pub lib_dir: PathBuf,
 }
@@ -31,10 +29,8 @@ impl Default for Context {
 		};
 		Self {
 			registry: home.join("config.toml"),
-			store_config: "version.toml",
 			stores_dir: home.join("stores"),
-			scripts_dir: home.join("scripts"),
-			handlers_config: home.join("handlers.toml"),
+			handlers_dir: home.join("handlers"),
 			lib_dir: home.join("lib"),
 			home,
 		}

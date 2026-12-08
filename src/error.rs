@@ -1,18 +1,27 @@
 //! Error types. Domain errors are typed so tests can match on them;
-//! everything else travels as `anyhow::Error`.
+//! I/O and TOML errors wrap their source.
 
+use std::io;
 use std::path::PathBuf;
 
-pub use anyhow::Result;
+pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+	#[error("{}: {source}", path.display())]
+	Io {
+		path: PathBuf,
+		#[source]
+		source: io::Error,
+	},
+	#[error(transparent)]
+	TomlDe(#[from] toml::de::Error),
+	#[error(transparent)]
+	TomlSer(#[from] toml::ser::Error),
 	#[error("store '{0}' does not exist")]
 	StoreNotFound(String),
 	#[error("store '{0}' already exists")]
 	StoreExists(String),
-	#[error("directory '{}' already exists", .0.display())]
-	DirExists(PathBuf),
 	#[error("package '{0}' does not exist")]
 	PackageNotFound(String),
 	#[error("package '{0}' already exists")]
@@ -29,4 +38,18 @@ pub enum Error {
 	MissingTool(String),
 	#[error("script returned invalid path '{path}': {reason}")]
 	InvalidResult { path: String, reason: String },
+}
+
+pub trait IoResultExt<T> {
+	fn at(self, path: impl Into<PathBuf>) -> Result<T>;
+}
+
+impl<T> IoResultExt<T> for io::Result<T> {
+	/// IO error with path noted.
+	fn at(self, path: impl Into<PathBuf>) -> Result<T> {
+		self.map_err(|source| Error::Io {
+			path: path.into(),
+			source,
+		})
+	}
 }

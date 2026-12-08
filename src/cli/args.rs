@@ -7,10 +7,8 @@ use clap::{Args, Parser, Subcommand};
 use crate::cli::{add, complete, handler, init, list, remove, store, update};
 use crate::error::Result;
 
-static ARGS: LazyLock<App> = LazyLock::new(|| App::parse());
-
-pub fn dispatch() -> Result<()> {
-	match &ARGS.command {
+pub fn dispatch(args: App) -> Result<()> {
+	match args.command {
 		TopCommand::Init(cmd) => init::init(cmd),
 		TopCommand::Store(cmd) => store::store(cmd),
 		TopCommand::Handler(cmd) => handler::handler(cmd),

@@ -5,10 +5,8 @@ use crate::error::Result;
 /// `println!` with custom color and symbol, does nothing if [`json`] is `true`.
 macro_rules! print_message {
 	($symbol:expr, $color:ident, $($arg:tt)*) => {{
-		if !$crate::ui::json() {
-			use colored::Colorize;
-			println!("{} {}", $symbol.$color().bold(), format!($($arg)*))
-		}
+		use colored::Colorize;
+		println!("{} {}", $symbol.$color().bold(), format!($($arg)*))
 	}};
 }
 pub(crate) use print_message;
@@ -46,14 +44,14 @@ pub(crate) use error;
 ///
 /// # Arguments
 /// `message` - The prompt to display, appended with " [y/N]: "
-pub fn prompt(message: &str) -> Result<bool> {
+pub fn prompt(message: &str) -> bool {
 	let mut input = String::new();
 	print!("{message} [y/N]: ");
-	io::stdout().flush()?; // Make sure the prompt is immediately displayed
-	io::stdin().read_line(&mut input)?;
+	io::stdout().flush().unwrap(); // Make sure the prompt is immediately displayed
+	io::stdin().read_line(&mut input).unwrap();
 	match input.trim().to_lowercase().as_str() {
-		"y" => Ok(true),
-		"n" => Ok(false),
-		_ => Ok(false),
+		"y" => true,
+		"n" => false,
+		_ => false,
 	}
 }
