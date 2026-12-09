@@ -2,33 +2,14 @@
 
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
-use std::fs;
 use std::path::{Path, PathBuf};
+use std::{fs, io};
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::store::{Store, StoreError};
+use crate::config::store::Store;
 use crate::context::CTX;
-
-pub type Result<T> = std::result::Result<T, RegistryError>;
-
-#[derive(Debug, thiserror::Error)]
-pub enum RegistryError {
-	#[error("failed to read: {0}")]
-	Read(String),
-	#[error("failed to write: {0}")]
-	Write(String),
-	#[error("toml deserialize: {0}")]
-	TomlDeserialize(String),
-	#[error("toml serialize: {0}")]
-	TomlSerialize(String),
-	#[error("store '{0}' does not exist")]
-	StoreNotFound(String),
-	#[error("store '{0}' already exists")]
-	StoreExists(String),
-	#[error("store: {0}")]
-	Store(#[from] StoreError),
-}
+use crate::error::{Error, Result, ResultExt};
 
 macro_rules! store_msg {
 	($msg:ident, $name:expr, $path:expr) => {
@@ -47,20 +28,25 @@ pub struct Registry {
 impl Registry {
 	/// Empty registry if the file does not exist.
 	pub fn load() -> Result<Self> {
-		Ok(if CTX.registry.exists() {
-			let text = fs::read_to_string(&CTX.registry)
-				.map_err(|e| RegistryError::Read(format!("{}: {e}", CTX.registry.display())))?;
-			toml::from_str(&text).map_err(|e| RegistryError::TomlDeserialize(e.to_string()))?
-		} else {
-			Self {
-				stores: BTreeMap::new(),
-			}
-		})
+		match fs::read_to_string(&CTX.registry) {
+			Ok(text) => toml::from_str(&text).context(|| CTX.registry.display()),
+			Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
+			Err(e) => Err(Error::Io {
+				path: CTX.registry.clone(),
+				source: e,
+			}),
+		}
 	}
 
 	pub fn save(&self) -> Result<()> {
-		let text = toml::to_string(self).map_err(|e| RegistryError::TomlSerialize(e.to_string()))?;
-		fs::write(&CTX.registry, text).map_err(|e| RegistryError::Write(format!("{}: {e}", CTX.registry.display())))
+		let text = toml::to_string(self).context(|| CTX.registry.display())?;
+		fs::write(&CTX.registry, text).map_err(|e| match e.kind() {
+			io::ErrorKind::NotFound => Error::ParentNotFound(CTX.registry.clone()),
+			_ => Error::Io {
+				path: CTX.registry.clone(),
+				source: e,
+			},
+		})
 	}
 
 	/// Create new store and add into registry. Error if exists.
@@ -71,7 +57,7 @@ impl Registry {
 			store_msg!(add, store.name, store.path);
 			Ok(store)
 		} else {
-			Err(RegistryError::StoreExists(name))
+			Err(Error::Exists).context(|| format!("store {name}"))
 		}
 	}
 
@@ -81,7 +67,12 @@ impl Registry {
 			.extract_if(.., |k, _| names.contains(k))
 			.filter_map(|(n, p)| {
 				if let Err(e) = fs::remove_dir_all(&p) {
-					error!("failed to remove {} {} ({})", "store".cyan(), n, p.display().dimmed());
+					error!(
+						"failed to remove {} {} ({}): {e}",
+						"store".cyan(),
+						n,
+						p.display().dimmed()
+					);
 					return None;
 				}
 				store_msg!(remove, n, p);
@@ -96,7 +87,7 @@ impl Registry {
 		}
 	}
 
-	/// `Error::StoreNotFound` if not registered.
+	/// `Error::NotFound` if not registered.
 	pub fn open(&self, name: &str) -> Result<Store> {
 		todo!()
 	}

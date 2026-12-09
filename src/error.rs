@@ -1,42 +1,63 @@
 //! Error types. Domain errors are typed so tests can match on them;
-//! each model owns its error and this type adds the model context.
+//! leaves carry no model context, each layer adds it with [`ResultExt::context`].
 
+use std::fmt::Display;
 use std::io;
 use std::path::PathBuf;
-
-use crate::config::manifest::ManifestError;
-use crate::config::package::PackageError;
-use crate::config::registry::RegistryError;
-use crate::config::store::StoreError;
 
 pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+	// leaves: no model context, caller adds it
+	#[error("{} does not exist", .0.display())]
+	NotFound(PathBuf),
+	#[error("already exists")]
+	Exists,
+	#[error("invalid id")]
+	InvalidId,
+	#[error("parent directory of '{}' does not exist", .0.display())]
+	ParentNotFound(PathBuf),
 	#[error("{}: {source}", path.display())]
-	Io {
-		path: PathBuf,
-		#[source]
-		source: io::Error,
-	},
-	#[error("manifest: {0}")]
-	Manifest(#[from] ManifestError),
-	#[error("registry: {0}")]
-	Registry(#[from] RegistryError),
-	#[error("store: {0}")]
-	Store(#[from] StoreError),
-	#[error("package: {0}")]
-	Package(#[from] PackageError),
-	#[error("handler '{0}' does not exist")]
-	HandlerNotFound(String),
-	#[error("handler '{0}' already exists")]
-	HandlerExists(String),
-	#[error("handler '{name}' targets api {found}, host supports {supported}")]
-	UnsupportedApi { name: String, found: u32, supported: u32 },
+	Io { path: PathBuf, source: io::Error },
+	#[error("toml: {0}")]
+	TomlDe(#[from] toml::de::Error),
+	#[error("toml: {0}")]
+	TomlSer(#[from] toml::ser::Error),
+	#[error("api {found} unsupported, host supports {supported}")]
+	UnsupportedApi { found: u32, supported: u32 },
 	#[error("required tool '{0}' not found")]
 	MissingTool(String),
-	#[error("script returned invalid path '{path}': {reason}")]
+	#[error("invalid path '{path}': {reason}")]
 	InvalidResult { path: String, reason: String },
+
+	// layer
+	#[error("{context}: {source}")]
+	Context { context: String, source: Box<Error> },
+}
+
+impl Error {
+	/// Innermost error, for matching in tests: `matches!(e.root(), Error::NotFound(_))`.
+	pub fn root(&self) -> &Error {
+		match self {
+			Self::Context { source, .. } => source.root(),
+			e => e,
+		}
+	}
+}
+
+pub trait ResultExt<T> {
+	/// Prefix the error with `ctx`, e.g. `.context(|| format!("store {name}"))`.
+	fn context<C: Display>(self, ctx: impl FnOnce() -> C) -> Result<T>;
+}
+
+impl<T, E: Into<Error>> ResultExt<T> for std::result::Result<T, E> {
+	fn context<C: Display>(self, ctx: impl FnOnce() -> C) -> Result<T> {
+		self.map_err(|e| Error::Context {
+			context: ctx().to_string(),
+			source: Box::new(e.into()),
+		})
+	}
 }
 
 pub trait IoResultExt<T> {
@@ -44,14 +65,10 @@ pub trait IoResultExt<T> {
 }
 
 impl<T> IoResultExt<T> for io::Result<T> {
-	/// IO error with path noted.
 	fn at(self, path: impl Into<PathBuf>) -> Result<T> {
-		self.map_err(|source| {
-			source.kind();
-			Error::Io {
-				path: path.into(),
-				source,
-			}
+		self.map_err(|source| Error::Io {
+			path: path.into(),
+			source,
 		})
 	}
 }

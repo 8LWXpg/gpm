@@ -15,7 +15,6 @@ pkg-fmt = "zip"
 disabled-strategies = ["quick-install", "compile"]
 
 [dependencies]
-anyhow = "1.0.98"
 clap = { version = "4.5.37", features = ["color", "derive"] }
 clap_complete = "4.6.12"
 dirs = "6.0.0"

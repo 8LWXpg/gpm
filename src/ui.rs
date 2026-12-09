@@ -34,7 +34,7 @@ macro_rules! warning {
 }
 pub(crate) use warning;
 
-/// For an anyhow chain: `error!("{:#}", err)`.
+/// For a chained error: `error!("{}", err)`.
 macro_rules! error {
 	($($arg:tt)*) => { $crate::ui::eprint_message!("×", bright_red, $($arg)*) };
 }

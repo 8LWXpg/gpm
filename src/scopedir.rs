@@ -5,7 +5,7 @@ use std::{fs, io};
 use rand::RngExt;
 use rand::distr::Alphanumeric;
 
-use crate::error::Result;
+use crate::error::{IoResultExt, Result};
 
 /// A scratch directory with a random name, removed when dropped.
 #[derive(Debug)]
@@ -16,7 +16,7 @@ pub struct ScopeDir {
 impl ScopeDir {
 	/// Create `<root>/<random>` (and `root` if missing). Random name from `rand`;
 	/// uses `create_dir` and retries on `AlreadyExists`. Runs `sweep(root)` first.
-	pub fn create(parent: &Path) -> io::Result<Self> {
+	pub fn create(parent: &Path) -> Result<Self> {
 		let path = parent.join(format!(
 			".tmp.{}",
 			rand::rng()
@@ -25,7 +25,7 @@ impl ScopeDir {
 				.map(char::from)
 				.collect::<String>(),
 		));
-		std::fs::create_dir_all(&path)?;
+		std::fs::create_dir_all(&path).at(&path)?;
 		Ok(Self { path })
 	}
 }

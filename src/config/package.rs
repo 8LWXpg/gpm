@@ -4,16 +4,6 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, thiserror::Error)]
-pub enum PackageError {
-	#[error("package '{0}' does not exist")]
-	NotFound(String),
-	#[error("package '{0}' already exists")]
-	Exists(String),
-	#[error("invalid package id '{0}'")]
-	InvalidId(String),
-}
-
 /// Values of handler options, keyed by option name.
 pub type OptionMap = BTreeMap<String, toml::Value>;
 

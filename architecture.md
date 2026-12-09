@@ -95,7 +95,6 @@ Its table structure may change; `api` versions it.
 ```lua
 ---@type gpm.Type
 return {
-	api = 1,
 	requires = { "tar" },
 	options = {
 		{ name = "repo", positional = true, required = true, help = "owner/name" },
@@ -166,74 +165,42 @@ Ids may not start with `.` or equal `version.toml`.
 
 ## Code structure
 
-One package: a library plus a thin binary. Module form is `foo.rs` + `foo/` (no `mod.rs`).
+One package: a library plus a thin binary, in `foo.rs` + `foo/` module form.
 
 ```
 src/
-  main.rs               parse args, build Context, run, map error to exit code
-  lib.rs
-  context.rs            Context { home }: all paths derive from it; no global statics
-  error.rs              typed domain errors + anyhow Result
-  pathutil.rs           confine(base, rel), remove_any
-  scoped_dir.rs         ScopedDir: random-named temp dir, removed on Drop
-  assets.rs             embedded meta.lua, handler template, prelude
-  ui.rs                 the only module that prints
-  package.rs            Package { handler, version, options }, id validation
-
-  config.rs             on-disk TOML models
-  config/registry.rs      config.toml
-  config/manifest.rs      version.toml
-
-  store.rs              Store { name, path, manifest }: create/open/destroy, package insert/remove
-
-  handlers.rs           HandlerDef, discovery, create/remove script files
-  handlers/options.rs   OptionSpec, parse CLI words, complete
-
-  engine.rs             LoadedHandler: load script, call latest/install
-  engine/runtime.rs       Lua 5.4 state, sandbox, Inspect/Run modes
-  engine/ctx.rs           gpm.Context table
-  engine/prelude.rs       embedded Lua helper modules (gpm.github, ...)
-  engine/api.rs           registers the host API
-  engine/api/{fs,http,sh}.rs
-
-  install.rs            add / check / update pipeline; Outcome, Status
-  install/path.rs         validate the returned path
-  install/swap.rs         delete old, rename new
-
-  cli.rs                App, TopCommand, `Run` trait, dispatch
-  cli/complete.rs         `gpm complete`
-  cli/cmd.rs
-  cli/cmd/{init,store,handler,add,remove,update,list}.rs
-
-assets/                 meta.lua, handler_template.lua, prelude/*.lua
-tests/                  integration tests (temp home, fixture handlers)
+  main.rs         parse args, run, set the exit code
+  cli/            argument definitions, one file per command
+  ui.rs           the only module that prints
+  install/        add / check / update pipeline: validate the result, swap it in
+  store.rs        one store: its directory, manifest and packages
+  engine/         Lua runtime: load a handler, call latest/install, host API (fs, http, sh)
+  handlers/       handler files and their option parsing
+  config/         on-disk TOML: registry and manifest
+  package.rs      package record
+  scoped_dir.rs   random temp dir, removed on drop
+  context.rs      every path, derived from one home directory
+  error.rs        typed errors
+assets/           embedded meta.lua, handler template, Lua helper modules
+tests/            integration tests
 ```
 
-### Dependency rules
+Each layer uses only the ones below it:
 
-Layers, lowest first; a module may use only layers below it:
+```
+cli -> ui -> install -> store, engine -> config, handlers, package -> context, error, pathutil, scoped_dir
+```
 
-`error`, `pathutil`, `scoped_dir`, `assets`, `context`
--> `package`, `config`, `handlers`
--> `store`, `engine`
--> `install`
--> `ui`
--> `cli`
-
-- Only `ui` prints. Everything below returns values and errors; `cli` hands them to `ui`.
-- `engine` knows nothing about stores or manifests: it takes a handler name, a `RunContext` and
-  returns strings.
-- `install` is the only module that touches both `engine` and `store`.
-- `config` is used only by `store` and by the `store list` command.
-- A command's `run` only translates arguments into domain calls and results into `ui` calls.
-  Logic beyond a few lines belongs in `store` or `install`.
+- Only `ui` prints; everything below returns values and errors.
+- `engine` knows nothing about stores. `install` is the only module that uses both.
+- A command's `run` only translates arguments into domain calls; any real logic lives below it.
 
 ## Cross-cutting rules
 
 - **No global state.** Paths come from `Context`; tests use a temp home.
-- **Errors.** Domain failures are variants of `Error` so tests can match on them; the rest travel
-  as `anyhow`. Failure in one item of a multi-item command is reported and the command continues,
-  but the exit code is non-zero if anything failed.
+- **Errors.** Domain failures are variants of `Error` so tests can match on them; model layers
+  add context with `ResultExt::context`. Failure in one item of a multi-item command is reported
+  and the command continues, but the exit code is non-zero if anything failed.
 - **Confinement.** Handler paths go through `pathutil::confine`: relative only, no `..` escape.
   The returned path must also exist.
 - **Replacement is delete-then-move**, not atomic. A move failing after the delete is accepted as rare.
@@ -267,7 +234,7 @@ complete too. Names and flags can change cheaply; the structure above is what ma
 
 ## Build order
 
-1. `context`, `pathutil`, `package`, `ui`
+1. `context`, `package`, `ui`
 2. `config`, `store`
 3. `handlers`, `init`, `store` and `handler` commands (no Lua yet)
 4. `engine` load only (`Inspect`)
