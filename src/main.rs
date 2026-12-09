@@ -7,9 +7,9 @@ use clap::Parser;
 use crate::cli::args::App;
 
 mod cli;
+mod config;
 mod context;
 mod error;
-mod model;
 mod scopedir;
 mod ui;
 

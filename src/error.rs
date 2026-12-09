@@ -1,8 +1,13 @@
 //! Error types. Domain errors are typed so tests can match on them;
-//! I/O and TOML errors wrap their source.
+//! each model owns its error and this type adds the model context.
 
 use std::io;
 use std::path::PathBuf;
+
+use crate::config::manifest::ManifestError;
+use crate::config::package::PackageError;
+use crate::config::registry::RegistryError;
+use crate::config::store::StoreError;
 
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -14,20 +19,14 @@ pub enum Error {
 		#[source]
 		source: io::Error,
 	},
-	#[error(transparent)]
-	TomlDe(#[from] toml::de::Error),
-	#[error(transparent)]
-	TomlSer(#[from] toml::ser::Error),
-	#[error("store '{0}' does not exist")]
-	StoreNotFound(String),
-	#[error("store '{0}' already exists")]
-	StoreExists(String),
-	#[error("package '{0}' does not exist")]
-	PackageNotFound(String),
-	#[error("package '{0}' already exists")]
-	PackageExists(String),
-	#[error("invalid package id '{0}'")]
-	InvalidId(String),
+	#[error("manifest: {0}")]
+	Manifest(#[from] ManifestError),
+	#[error("registry: {0}")]
+	Registry(#[from] RegistryError),
+	#[error("store: {0}")]
+	Store(#[from] StoreError),
+	#[error("package: {0}")]
+	Package(#[from] PackageError),
 	#[error("handler '{0}' does not exist")]
 	HandlerNotFound(String),
 	#[error("handler '{0}' already exists")]
@@ -47,9 +46,12 @@ pub trait IoResultExt<T> {
 impl<T> IoResultExt<T> for io::Result<T> {
 	/// IO error with path noted.
 	fn at(self, path: impl Into<PathBuf>) -> Result<T> {
-		self.map_err(|source| Error::Io {
-			path: path.into(),
-			source,
+		self.map_err(|source| {
+			source.kind();
+			Error::Io {
+				path: path.into(),
+				source,
+			}
 		})
 	}
 }
