@@ -21,10 +21,7 @@ fn store_add(args: StoreAddArgs) -> Result<()> {
 
 fn store_remove(args: StoreRemoveArgs) -> Result<()> {
 	let mut reg = Registry::load()?;
-	let stores = reg.remove(&args.names);
-	for s in stores {
-		// remove!("store {} removed at {}", s.name, s.path.display());
-	}
+	let _ = reg.remove(&args.names);
 	reg.save()?;
 	Ok(())
 }

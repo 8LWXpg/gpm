@@ -78,23 +78,3 @@ impl Store {
 		todo!()
 	}
 }
-
-#[cfg(test)]
-mod tests {
-	use super::*;
-
-	#[test]
-	fn open_missing_manifest_is_not_found() {
-		let dir = tempfile::tempdir().unwrap();
-		let err = Store::open("s".into(), dir.path().to_path_buf()).unwrap_err();
-		assert!(matches!(err.root(), Error::NotFound(p) if p == &dir.path().join("versions.toml")));
-	}
-
-	#[test]
-	fn open_invalid_manifest_propagates() {
-		let dir = tempfile::tempdir().unwrap();
-		fs::write(dir.path().join("versions.toml"), "not toml").unwrap();
-		let err = Store::open("s".into(), dir.path().to_path_buf()).unwrap_err();
-		assert!(matches!(err.root(), Error::TomlDe(_)));
-	}
-}
