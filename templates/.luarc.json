@@ -1,0 +1,13 @@
+{
+	"runtime.version": "Lua 5.4",
+	"workspace.library": ["./lib"],
+	"workspace.checkThirdParty": false,
+	"diagnostics.neededFileStatus": {
+		"param-type-mismatch": "Any",
+		"return-type-mismatch": "Any",
+		"assign-type-mismatch": "Any",
+		"missing-fields": "Any",
+		"undefined-field": "Any",
+		"need-check-nil": "Any"
+	}
+}

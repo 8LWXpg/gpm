@@ -10,7 +10,7 @@ Two things are fixed by design:
 
 - **Fetching, unpacking and installing logic is not in the binary.** It lives in small Lua
   scripts, so a new way of handling artifacts needs no recompile.
-- **Everything around that logic is in the binary:** state, version comparison, confinement,
+- **Everything around that logic is in the binary:** state, version comparison, path validation,
   replacement, error reporting. Scripts stay short and the host stays testable.
 
 ## Concepts
@@ -79,7 +79,7 @@ The host does everything else.
 | `install(ctx, version)`: work inside `ctx.tmp`, return one relative path | Create and delete the scoped dir; validate the returned path; replace `<store>/<id>`; write the manifest |
 | Declare `options` it needs | Parse options from the command line; complete them in the shell |
 | Declare `requires` (external tools) | Check the tools exist on PATH before `install` |
-| Call `http`, `fs`, `sh` | Implement them, confined to `ctx.tmp`; check exit codes (`sh` raises on non-zero) |
+| Call `http`, `fs`, `sh` | Implement them, relative to `ctx.tmp`; check exit codes (`sh` raises on non-zero) |
 
 Rules that follow from this:
 
@@ -90,10 +90,10 @@ Rules that follow from this:
 ### Handler contract
 
 Authoritative definition: `assets/meta.lua` (LuaLS annotations, written to `~/.gpm/lib/` by `init`).
-Its table structure may change; `api` versions it.
+Its table structure may change.
 
 ```lua
----@type gpm.Type
+---@type gpm.Handler
 return {
 	requires = { "tar" },
 	options = {
@@ -113,15 +113,15 @@ return {
 ```
 
 - The script's cwd is `ctx.tmp`; every path argument is relative to it.
-- The top level of the script is evaluated without side effects (`Inspect` mode) to read
-  `api`, `requires` and `options` for argument parsing and completion.
-- Runtime is Lua 5.4. Side effects go through the host API only.
+- The script is evaluated once on load; its top level declares `requires` and `options`,
+  which the host reads for argument parsing and completion.
+- Runtime is Lua 5.4. Handlers are trusted code; there is no sandbox.
 
 ## Lifecycle
 
 **add** `gpm add <id> <handler> -s <store> [handler options]`
 1. Open the store; reject an existing id.
-2. Load the handler (Inspect), check `api`, parse options against its declaration.
+2. Load the handler, parse options against its declaration.
 3. Check `requires`.
 4. `latest` -> create scoped dir -> `install(ctx, latest)` -> validate the path -> delete the old
    `<store>/<id>` if any -> rename the result into place.
@@ -179,6 +179,7 @@ src/
   config/         on-disk TOML: registry and manifest
   package.rs      package record
   scoped_dir.rs   random temp dir, removed on drop
+  pathutil.rs     path confinement
   context.rs      every path, derived from one home directory
   error.rs        typed errors
 assets/           embedded meta.lua, handler template, Lua helper modules
@@ -198,11 +199,11 @@ cli -> ui -> install -> store, engine -> config, handlers, package -> context, e
 ## Cross-cutting rules
 
 - **No global state.** Paths come from `Context`; tests use a temp home.
-- **Errors.** Domain failures are variants of `Error` so tests can match on them; model layers
-  add context with `ResultExt::context`. Failure in one item of a multi-item command is reported
-  and the command continues, but the exit code is non-zero if anything failed.
-- **Confinement.** Handler paths go through `pathutil::confine`: relative only, no `..` escape.
-  The returned path must also exist.
+- **Errors.** Domain failures are variants of `Error` so tests can match on them; the rest travel
+  as `anyhow`. Failure in one item of a multi-item command is reported and the command continues,
+  but the exit code is non-zero if anything failed.
+- **Returned path.** The path a handler returns goes through `pathutil::confine` (relative only,
+  no `..` escape) and must exist. API paths are simply resolved against `ctx.tmp`.
 - **Replacement is delete-then-move**, not atomic. A move failing after the delete is accepted as rare.
 - **Cleanup.** `ScopedDir` removes itself on drop, covering success, `?` and unwinding. Stale
   dirs from crashes or aborts are swept by age on creation.
@@ -234,10 +235,10 @@ complete too. Names and flags can change cheaply; the structure above is what ma
 
 ## Build order
 
-1. `context`, `package`, `ui`
+1. `context`, `pathutil`, `package`, `ui`
 2. `config`, `store`
 3. `handlers`, `init`, `store` and `handler` commands (no Lua yet)
-4. `engine` load only (`Inspect`)
+4. `engine` load
 5. `handlers::options`, `complete`
 6. `engine` run: `fs`, `sh`, then `prelude`, then `http`
 7. `scoped_dir`, `install/{path,swap}`, `install`
@@ -247,6 +248,4 @@ complete too. Names and flags can change cheaply; the structure above is what ma
 ## Open questions
 
 - Final names for store, handler and the handler directory.
-- How strictly to sandbox Lua (drop `io` and `os.execute`, or leave them).
-- Version policy for `api` and when the table shape may break.
 - Whether `latest` results should be cached during a single `update` run.
