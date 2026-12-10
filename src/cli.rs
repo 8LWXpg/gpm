@@ -8,4 +8,4 @@ mod remove;
 mod store;
 mod update;
 
-pub(crate) use args::dispatch;
+pub use args::dispatch;

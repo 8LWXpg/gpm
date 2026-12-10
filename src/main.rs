@@ -1,23 +1,25 @@
-#![allow(unused)] // TODO: remove this after finish prototyping.
+#![allow(unused)] // TODO: remove this after finishing the rewrite.
+
+mod assets;
+mod cli;
+mod config;
+mod context;
+mod engine;
+mod error;
+mod scopedir;
+mod ui;
 
 use std::process::ExitCode;
 
 use clap::Parser;
-
-use crate::cli::args::App;
-
-mod cli;
-mod config;
-mod context;
-mod error;
-mod scopedir;
-mod ui;
+use cli::args::App;
+use ui::error;
 
 fn main() -> ExitCode {
 	match cli::dispatch(App::parse()) {
 		Ok(()) => ExitCode::SUCCESS,
 		Err(e) => {
-			ui::error!("{}", e);
+			error!("{e}");
 			ExitCode::FAILURE
 		}
 	}

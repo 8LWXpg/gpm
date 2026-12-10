@@ -3,11 +3,12 @@ use std::io::{ErrorKind, Write};
 use std::path::PathBuf;
 
 use crate::cli::args::{HandlerAddArgs, HandlerCommand, HandlerRemoveArgs};
+use crate::config::handlers::script_path;
 use crate::context::CTX;
 use crate::error::{Error, IoResultExt, Result, ResultExt};
 use crate::ui::{add, error, info, remove};
 
-const HANDLER: &[u8] = include_bytes!("../../templates/handler.lua");
+const HANDLER: &[u8] = crate::assets::HANDLER_TEMPLATE.as_bytes();
 
 pub fn handler(cmd: HandlerCommand) -> Result<()> {
 	match cmd {
@@ -18,10 +19,6 @@ pub fn handler(cmd: HandlerCommand) -> Result<()> {
 }
 
 #[inline]
-fn path(name: &str) -> PathBuf {
-	CTX.handlers_dir.join(format!("{name}.lua"))
-}
-
 pub fn list_lua() -> Vec<(String, PathBuf)> {
 	if let Ok(dir) = fs::read_dir(&CTX.handlers_dir) {
 		dir.filter_map(|e| {
@@ -39,7 +36,7 @@ pub fn list_lua() -> Vec<(String, PathBuf)> {
 }
 
 fn handler_add(args: HandlerAddArgs) -> Result<()> {
-	let path = path(&args.name);
+	let path = script_path(&args.name);
 	match File::create_new(&path) {
 		Ok(mut f) => {
 			f.write_all(HANDLER).at(&path)?;
@@ -54,7 +51,7 @@ fn handler_add(args: HandlerAddArgs) -> Result<()> {
 }
 
 fn handler_remove(args: HandlerRemoveArgs) -> Result<()> {
-	for (name, path) in args.names.iter().map(|n| (n, path(n))) {
+	for (name, path) in args.names.iter().map(|n| (n, script_path(n))) {
 		match fs::remove_file(&path) {
 			Ok(()) => remove!("{} {} ({})", "handler".cyan(), name, path.display()),
 			Err(e) => error!(

@@ -40,6 +40,11 @@ macro_rules! error {
 }
 pub(crate) use error;
 
+/// Print the fatal error from `main`.
+pub fn fail(error: impl std::fmt::Display) {
+	error!("{error}");
+}
+
 /// Print message for adding an item.
 macro_rules! add {
     ($($arg:tt)*) => { $crate::ui::print_message!("+", bright_green, $($arg)*) };

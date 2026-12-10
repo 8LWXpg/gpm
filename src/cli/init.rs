@@ -9,8 +9,8 @@ use crate::context::CTX;
 use crate::error::{IoResultExt, Result};
 use crate::ui::{info, success};
 
-const LUA_META: &[u8] = include_bytes!("../../templates/meta.lua");
-const LUARC: &[u8] = include_bytes!("../../templates/.luarc.json");
+const LUA_META: &[u8] = crate::assets::META.as_bytes();
+const LUARC: &[u8] = crate::assets::LUARC.as_bytes();
 
 pub fn init(cmd: InitArgs) -> Result<()> {
 	fs::create_dir_all(&CTX.handlers_dir).at(&CTX.handlers_dir)?;

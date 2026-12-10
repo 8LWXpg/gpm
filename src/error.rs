@@ -30,6 +30,8 @@ pub enum Error {
 	MissingTool(String),
 	#[error("invalid path '{path}': {reason}")]
 	InvalidResult { path: String, reason: String },
+	#[error("{0}")]
+	Lua(String),
 
 	// layer
 	#[error("{context}: {source}")]
@@ -70,5 +72,11 @@ impl<T> IoResultExt<T> for io::Result<T> {
 			path: path.into(),
 			source,
 		})
+	}
+}
+
+impl From<mlua::error::Error> for Error {
+	fn from(value: mlua::error::Error) -> Self {
+		Self::Lua(value.to_string())
 	}
 }

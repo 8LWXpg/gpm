@@ -63,8 +63,9 @@ impl Registry {
 
 	/// Remove stores in list, ignore if error.
 	pub fn remove(&mut self, names: &[String]) -> BTreeMap<String, PathBuf> {
-		self.stores
-			.extract_if(.., |k, _| names.contains(k))
+		names
+			.iter()
+			.filter_map(|n| self.stores.remove_entry(n))
 			.filter_map(|(n, p)| {
 				if let Err(e) = fs::remove_dir_all(&p) {
 					error!(
