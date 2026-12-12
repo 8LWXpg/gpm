@@ -2,10 +2,10 @@
 return {
 	requires = { "tar" },
 	options = {
-		{ name = "repo", positional = true, required = true, help = "owner/name" },
-		{ name = "asset", default = "linux.tar.gz" },
-		{ name = "flag", kind = "bool", default = true },
-		{ name = "count", kind = "number", default = 3 },
+		repo = { "", help = "owner/name" },
+		asset = { "linux.tar.gz", help = "release asset" },
+		flag = { true, help = "toggle" },
+		count = { 3, help = "how many" },
 	},
 	latest = function(_)
 		return "1"

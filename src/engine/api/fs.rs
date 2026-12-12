@@ -1,16 +1,14 @@
 //! `fs.find`, `fs.exists`, `fs.sha256`, `fs.copy`. Relative paths use the process cwd;
 //! absolute paths are used as given.
 
-use std::fs as std_fs;
-use std::io;
 use std::path::Path;
+use std::{fs as std_fs, io};
 
 use glob::glob;
+use mlua::Lua;
 use sha2::{Digest, Sha256};
 
-use super::runtime_error;
-
-pub fn register(lua: &mlua::Lua) -> mlua::Result<()> {
+pub fn register(lua: &Lua) -> mlua::Result<()> {
 	let fs = lua.create_table()?;
 	fs.set("find", lua.create_function(|_, pattern: String| find(&pattern))?)?;
 	fs.set(
@@ -27,13 +25,13 @@ pub fn register(lua: &mlua::Lua) -> mlua::Result<()> {
 
 fn find(pattern: &str) -> mlua::Result<String> {
 	let mut paths = glob(pattern)
-		.map_err(|e| runtime_error(format!("fs.find: {pattern}: {e}")))?
+		.map_err(|e| mlua::Error::runtime(format!("fs.find: {pattern}: {e}")))?
 		.filter_map(std::result::Result::ok)
 		.collect::<Vec<_>>();
 	paths.sort();
 	let found = paths
 		.first()
-		.ok_or_else(|| runtime_error(format!("fs.find: no match for '{pattern}'")))?;
+		.ok_or_else(|| mlua::Error::runtime(format!("fs.find: no match for '{pattern}'")))?;
 	Ok(found.to_string_lossy().into_owned())
 }
 
@@ -48,7 +46,7 @@ fn copy(src: &str, dst: Option<&str>) -> mlua::Result<String> {
 	let dst = dst
 		.map(str::to_owned)
 		.or_else(|| src.file_name().map(|n| n.to_string_lossy().into_owned()))
-		.ok_or_else(|| runtime_error(format!("fs.copy: '{}' has no file name", src.display())))?;
+		.ok_or_else(|| mlua::Error::runtime(format!("fs.copy: '{}' has no file name", src.display())))?;
 	copy_path(src, Path::new(&dst)).map_err(|e| io_error("fs.copy", Path::new(&dst), e))?;
 	Ok(dst)
 }
@@ -70,5 +68,5 @@ fn copy_path(src: &Path, dst: &Path) -> io::Result<()> {
 }
 
 fn io_error(api: &str, path: &Path, error: io::Error) -> mlua::Error {
-	runtime_error(format!("{api}: {}: {error}", path.display()))
+	mlua::Error::runtime(format!("{api}: {}: {error}", path.display()))
 }

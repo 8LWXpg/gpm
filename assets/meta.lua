@@ -4,17 +4,13 @@
 -- Definitions for the gpm host API and the handler contract (LuaLS annotations).
 -- Written by `gpm init` into ~/.gpm/lib/; never edit by hand.
 
----@alias gpm.OptionKind "string"|"bool"|"number"|"path"
-
---- A handler-specific command-line option.
---- Given as `--<name> <value>` (or positionally), read back as `ctx.options.<name>`.
+--- A handler-specific command-line option, declared as `name = { default, path?, help }`.
+--- Given as `--<name> <value>`; a boolean is a flag and takes no value.
+--- Read back as `ctx.options.<name>`.
 ---@class gpm.Option
----@field name string            option name; also the key in `ctx.options`
----@field kind? gpm.OptionKind   default "string"; "bool" gives a boolean, "number" a number, others a string
----@field positional? boolean    taken without a flag, in declaration order
----@field required? boolean      default false
----@field default? any           used when the option is not given; must match `kind`
----@field help? string
+---@field [1] string|integer|number|boolean  the default; its type is the option's type
+---@field path? boolean   string options only: resolve the given value against the caller's cwd
+---@field help string
 
 ---@class gpm.Platform
 ---@field os "linux"|"windows"|"macos"
@@ -32,7 +28,7 @@
 --- can use files `latest` left there.
 ---@class gpm.Handler
 ---@field requires? string[]     external tools `install` runs through `sh`; the host checks they exist first
----@field options? gpm.Option[]
+---@field options? table<string, gpm.Option>
 ---@field latest fun(ctx: gpm.Context): string  the newest version; the host compares it with the installed one for inequality
 ---@field install fun(ctx: gpm.Context, version: string): string  returns ONE path (file or folder) relative to the working directory
 

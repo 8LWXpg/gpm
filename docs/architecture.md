@@ -97,8 +97,8 @@ Its table structure may change.
 return {
 	requires = { "tar" },
 	options = {
-		{ name = "repo", positional = true, required = true, help = "owner/name" },
-		{ name = "asset", required = true },
+		repo = { "", help = "owner/name" },
+		asset = { "", help = "release asset" },
 	},
 	latest = function(ctx)
 		return http.get_json("https://api.github.com/repos/" .. ctx.options.repo .. "/releases/latest").tag_name
@@ -118,11 +118,15 @@ return {
 - The script is evaluated on load, and the host loads it again for each package, so a loaded
   handler serves exactly one package run; its top level declares `requires` and `options`,
   which the host reads for argument parsing and completion.
+- Each option is `name = { default, path?, help }`. The type of `default` is the option's type
+  (string, integer, number or boolean); a boolean is a flag and takes no value on the command
+  line. `path = true` (string options only) resolves the value against the caller's cwd before
+  the host switches into the scoped dir.
 - Runtime is Lua 5.4. Handlers are trusted code; there is no sandbox.
 
 ## Lifecycle
 
-**add** `gpm add <id> <handler> -s <store> [handler options]`
+**add** `gpm add <id> --handler <handler> --store <store> [handler options]`
 1. Open the store; reject an existing id.
 2. Load the handler, parse options against its declaration.
 3. Check `requires`.
@@ -130,12 +134,12 @@ return {
    `<store>/<id>` if any -> rename the result into place.
 5. Record handler, version and options in the manifest; save.
 
-**update** `gpm update [ids] [-s <store>] [--all]`
+**update** `gpm update [ids] [--store <store>] [--all]`
 - No ids, no `--all`: run `latest` for every package and report; change nothing.
 - `--all`: update every package where `latest != installed`.
 - With ids: update those. Per package: steps 3-5 of add, using the stored options.
 
-**remove** `gpm remove <ids> -s <store>`: delete `<store>/<id>`, drop the manifest entry.
+**remove** `gpm remove <ids> --store <store>`: delete `<store>/<id>`, drop the manifest entry.
 
 ## On-disk layout
 
@@ -222,16 +226,18 @@ cli -> ui -> install -> store, engine -> config, handlers, package -> context, e
 gpm init
 gpm store   add <name> [-p <path>] | remove <names>... | list
 gpm handler add <name> | remove <names>... | list
-gpm add <id> <handler> -s <store> [handler options...]
-gpm remove <ids>... -s <store>
-gpm update [ids...] [-s <store>] [--all]
-gpm list [-s <store>]
+gpm add <id> --handler <handler> --store <store> [handler options...]
+gpm remove <ids>... --store <store>
+gpm update [ids...] [--store <store>] [--all]
+gpm list [--store <store>]
 gpm complete <words...>
 ```
 
-`-s` is required except on `update` and `list`. Handler options are the trailing words, parsed
-against the handler's declaration. `complete` is dynamic so handlers unknown at compile time
-complete too. Names and flags can change cheaply; the structure above is what matters.
+`--store` is required except on `update` and `list`; `add` also requires `--handler` (`-H`).
+Handler options are `--<name> <value>` (a boolean flag takes no value), parsed against the handler's
+declaration and resolved against the caller's cwd when the option is declared `path`. `complete`
+is dynamic so handlers unknown at compile time complete too. Names and flags can change cheaply;
+the structure above is what matters.
 
 ## Testing
 

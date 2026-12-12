@@ -1,7 +1,7 @@
 ---@type gpm.Handler
 return {
 	options = {
-		{ name = "word", required = true },
+		word = { "", help = "word to echo" },
 	},
 	latest = function(ctx)
 		local file = assert(io.open(ctx.name .. ".latest", "w"))

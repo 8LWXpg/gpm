@@ -4,9 +4,8 @@ return {
 	requires = {},
 
 	options = {
-		-- "path" options are made absolute when the package is added, so the stored
-		-- value still works from the handler's temp working directory.
-		{ name = "path", kind = "path", positional = true, required = true, help = "source file" },
+		-- The first element is the default; `path` resolves it against the caller's cwd.
+		path = { "", path = true, help = "local file to install" },
 	},
 
 	-- Use short content hash to track difference.

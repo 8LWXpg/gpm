@@ -1,12 +1,10 @@
-use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::PathBuf;
 use std::sync::{LazyLock, Mutex};
-use std::thread;
+use std::{fs, thread};
 
-use crate::config::handlers::OptionKind;
 use crate::config::package::OptionMap;
 use crate::context::{CTX, Context};
 use crate::engine::{LoadedHandler, RunContext, Runtime};
@@ -83,12 +81,18 @@ fn template_loads_and_runs() {
 	assert_eq!(handler.def.options.len(), 1);
 	let option = &handler.def.options[0];
 	assert_eq!(option.name, "path");
-	assert_eq!(option.kind, OptionKind::Path);
-	assert!(option.positional);
-	assert!(option.required);
-	assert_eq!(option.help.as_deref(), Some("source file"));
+	assert!(!option.is_flag());
+	assert!(option.path);
+	assert_eq!(option.default.as_string().unwrap().to_string_lossy(), "");
+	assert_eq!(option.help, "local file to install");
 
 	in_dir(|| {
+		let resolved = option.parse(&handler.runtime.lua, "source.txt").unwrap();
+		assert_eq!(
+			resolved.as_string().unwrap().to_string_lossy(),
+			std::env::current_dir().unwrap().join("source.txt").to_string_lossy()
+		);
+
 		let source = ctx().home.join("source.txt");
 		fs::write(&source, "abc").unwrap();
 		let rc = run_context("local", [("path", text(source.to_string_lossy()))]);
@@ -112,24 +116,25 @@ fn load_reads_declarations_and_defaults() {
 	assert_eq!(def.requires, vec!["tar"]);
 	let options = &def.options;
 	assert_eq!(options.len(), 4);
-	assert_eq!(options[0].kind, OptionKind::String);
-	assert!(options[0].positional);
-	assert!(options[0].required);
-	assert_eq!(options[0].default, None);
-	assert_eq!(options[1].default, Some(toml::Value::String("linux.tar.gz".into())));
-	assert_eq!(options[2].kind, OptionKind::Bool);
-	assert_eq!(options[2].default, Some(toml::Value::Boolean(true)));
-	assert_eq!(options[3].kind, OptionKind::Number);
-	assert_eq!(options[3].default, Some(toml::Value::Integer(3)));
+	let option = |name: &str| options.iter().find(|o| o.name == name).unwrap();
+	assert_eq!(
+		option("asset").default.as_string().unwrap().to_string_lossy(),
+		"linux.tar.gz"
+	);
+	assert_eq!(option("asset").help, "release asset");
+	assert_eq!(option("count").default.as_integer(), Some(3));
+	assert_eq!(option("flag").default.as_boolean(), Some(true));
+	assert!(option("flag").is_flag());
+	assert!(!option("repo").path);
 }
 
 #[test]
 fn load_names_bad_fields() {
-	fixture("bad_kind");
-	let err = LoadedHandler::load("bad_kind").err().unwrap();
+	fixture("bad_default");
+	let err = LoadedHandler::load("bad_default").err().unwrap();
 	assert!(matches!(err.root(), Error::Lua(_)));
-	assert!(err.to_string().contains("options[1].kind"));
-	assert!(err.to_string().contains("float"));
+	assert!(err.to_string().contains("options.x.default"));
+	assert!(err.to_string().contains("string, integer, number or boolean"));
 
 	fixture("missing_latest");
 	let err = LoadedHandler::load("missing_latest").err().unwrap();

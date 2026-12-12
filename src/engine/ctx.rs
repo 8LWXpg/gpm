@@ -1,6 +1,6 @@
 //! The `gpm.Context` table handed to scripts.
 
-use mlua::LuaSerdeExt;
+use mlua::{Lua, LuaSerdeExt, Table};
 
 use crate::config::package::OptionMap;
 
@@ -12,7 +12,7 @@ pub struct RunContext {
 
 impl RunContext {
 	/// Build the Lua table, including `platform { os, arch }`.
-	pub fn to_lua(&self, lua: &mlua::Lua) -> mlua::Result<mlua::Table> {
+	pub fn to_lua(&self, lua: &Lua) -> mlua::Result<Table> {
 		let ctx = lua.create_table()?;
 		ctx.set("name", self.name.as_str())?;
 		ctx.set("options", lua.to_value(&self.options)?)?;

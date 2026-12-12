@@ -154,6 +154,7 @@ pub struct AddArgs {
 	pub id: String,
 
 	/// Package handler
+	#[clap(short = 'H', long)]
 	pub handler: String,
 
 	/// Store to add to

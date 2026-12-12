@@ -1,7 +1,7 @@
 ---@type gpm.Handler
 return {
 	options = {
-		{ name = "x", kind = "float" },
+		x = { {}, help = "bad default" },
 	},
 	latest = function(_)
 		return "1"
