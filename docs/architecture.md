@@ -21,7 +21,7 @@ Two things are fixed by design:
 | **store** | A directory gpm manages. Holds packages, a manifest and scratch space. Several stores may exist, at any paths. |
 | **handler** | A Lua script that knows how to resolve, download and unpack one kind of package. Packages are classified by handler. Store and handler are independent. |
 | **registry** | Global list of stores (`config.toml`). |
-| **manifest** | Per-store record of its packages (`version.toml`). |
+| **manifest** | Per-store record of its packages (`versions.toml`). |
 | **scoped dir** | Random temp directory that is the working directory of one package run, shared by `latest` and `install`; created at the start, deleted at the end. |
 
 ### How the concepts relate
@@ -34,9 +34,9 @@ gpm home (~/.gpm)
 └── handlers/                     holds  ──▶  handler (1 : N)
 
 store (a directory)
-├── manifest (version.toml)       holds  ──▶  package record (1 : N)
+├── manifest (versions.toml)      holds  ──▶  package record (1 : N)
 ├── <id>                          the installed artifact, one per record
-└── .tmp/                         holds  ──▶  scoped dir, one per package run
+└── .tmp.<random>/                one scoped dir per package run, removed when dropped
 
 package record = { handler name, version, options }
                       └── refers to a handler by name (N : 1)
@@ -58,14 +58,14 @@ The same hierarchy at runtime:
 
 1. A command picks a store and a package id; the record names a handler.
 2. The host loads the handler and builds the context from the id and the stored options.
-3. The scoped dir is created under the store's `.tmp/` and becomes the working directory; it is
-   the only place the script works.
+3. The scoped dir is created directly under the store as `.tmp.<random>` and becomes the working
+   directory; it is the only place the script works.
 4. The handler returns one path inside the scoped dir. The host validates it and renames it
    onto `<store>/<id>`.
 5. The scoped dir is dropped and deleted, and the manifest record gets the new version.
 
 Each level knows only the level directly below it, apart from the by-name package-to-handler
-link. That is why `store` and `engine` sit side by side in the code layers, and `install` is the
+link. That is why `store` and `engine` sit side by side in the code layers, and `package` is the
 only module that joins them.
 
 ## Host and script boundary
@@ -121,23 +121,28 @@ return {
 - Each option is `name = { default, path?, help }`. The type of `default` is the option's type
   (string, integer, number or boolean); a boolean is a flag and takes no value on the command
   line. `path = true` (string options only) resolves the value against the caller's cwd before
-  the host switches into the scoped dir.
+  the host switches into the scoped dir. Options not passed on the command line keep their
+  defaults, so `ctx.options` always has every declared name. The parsed values are stored in the
+  manifest as plain TOML values.
 - Runtime is Lua 5.4. Handlers are trusted code; there is no sandbox.
 
 ## Lifecycle
 
 **add** `gpm add <id> --handler <handler> --store <store> [handler options]`
-1. Open the store; reject an existing id.
+1. Open the store; reject an existing id, and ids that are hidden or name the manifest.
 2. Load the handler, parse options against its declaration.
 3. Check `requires`.
 4. In a fresh scoped dir used as the working directory: `latest` -> `install(ctx, latest)` -> validate the path -> delete the old
    `<store>/<id>` if any -> rename the result into place.
 5. Record handler, version and options in the manifest; save.
 
-**update** `gpm update [ids] [--store <store>] [--all]`
+**update** `gpm update [ids] [--store <store>] [--all] [-- handler options...]`
 - No ids, no `--all`: run `latest` for every package and report; change nothing.
 - `--all`: update every package where `latest != installed`.
-- With ids: update those. Per package: steps 3-5 of add, using the stored options.
+- With ids: update those. Per package: steps 3-5 of add, using the stored options plus any
+  overrides after `--`.
+- Handler options are accepted only after `--`, and only when exactly one id is named and `--all`
+  is not set. Overrides are saved only when the install succeeds.
 
 **remove** `gpm remove <ids> --store <store>`: delete `<store>/<id>`, drop the manifest entry.
 
@@ -151,13 +156,13 @@ return {
 └── lib/meta.lua                 editor definitions, rewritten by `init`
 
 <store>/
-├── version.toml                 manifest
-├── .tmp/                        the running package's scoped dir
+├── versions.toml                manifest
+├── .tmp.<random>/               the running package's scoped dir, removed when dropped
 └── <id>                         installed package (file or folder)
 ```
 
 ```toml
-# version.toml
+# versions.toml
 [packages.fzf]
 handler = "gh_tar"
 version = "0.55.0"
@@ -168,7 +173,7 @@ asset = "linux_amd64.tar.gz"
 ```
 
 The scoped dir lives inside the store so the final rename never crosses volumes.
-Ids may not start with `.` or equal `version.toml`.
+Ids may not start with `.` or equal `versions.toml`.
 
 ## Code structure
 
@@ -179,41 +184,46 @@ src/
   main.rs         parse args, run, set the exit code
   cli/            argument definitions, one file per command
   ui.rs           the only module that prints
-  install/        add / check / update pipeline: validate the result, swap it in
-  store.rs        one store: its directory, manifest and packages
-  engine/         Lua runtime: load a handler, call latest/install, host API (fs, http, sh)
-  handlers/       handler files and their option parsing
-  config/         on-disk TOML: registry and manifest
-  package.rs      package record
-  scopedir.rs   random temp dir, removed on drop
-  pathutil.rs     path confinement
+  config/         on-disk TOML and the commands that act on it
+    registry.rs   store name -> path (config.toml)
+    store.rs      one store: its directory, manifest and packages
+    manifest.rs   versions.toml
+    package.rs    package record and the add run: swap the result in
+  engine/         Lua runtime: load a handler, call latest/install, option parsing, host API (fs, http, sh)
+  scopedir.rs     random temp dir, removed on drop
   context.rs      every path, derived from one home directory
   error.rs        typed errors
 assets/           embedded meta.lua and handler template
 tests/            integration tests
 ```
 
-Each layer uses only the ones below it:
+Dependencies are mostly downward, with one meeting point:
 
 ```
-cli -> ui -> install -> store, engine -> config, handlers, package -> context, error, pathutil, scopedir
+cli -> ui -> config <-> engine -> scopedir, context, error
 ```
 
 - Only `ui` prints; everything below returns values and errors.
-- `engine` knows nothing about stores. `install` is the only module that uses both.
+- `engine` knows nothing about stores. `config/package.rs` is the only place that uses both: it
+  drives one handler run and owns the scoped dir and the final swap.
+- `engine` keeps resolved options as Lua values; `OptionMap` (plain TOML values) is only the
+  manifest shape, built in `Handler::options`.
 - A command's `run` only translates arguments into domain calls; any real logic lives below it.
 
 ## Cross-cutting rules
 
 - **No mutable global state.** Paths come from the read-only `CTX`; tests point `GPM_HOME` at a temp home.
-- **Errors.** Domain failures are variants of `Error` so tests can match on them; the rest travel
-  as `anyhow`. Failure in one item of a multi-item command is reported and the command continues,
-  but the exit code is non-zero if anything failed.
-- **Returned path.** The path a handler returns goes through `pathutil::confine` (relative only,
-  no `..` escape) and must exist. API paths are simply relative to the working directory.
+- **Errors.** Domain failures are variants of `Error` so tests can match on them; each layer
+  adds its own context with `.context(|| ...)`. Failure in one item of a multi-item command is
+  reported and the command continues, but the exit code is non-zero if anything failed.
+- **Returned path.** `Handler::install` validates the path a handler returns (relative only, no
+  `..` escape) and requires it to exist, then yields an absolute `PathBuf`. API paths are simply
+  relative to the working directory.
 - **Replacement is delete-then-move**, not atomic. A move failing after the delete is accepted as rare.
-- **Cleanup.** `ScopedDir` is only created and dropped: it removes itself on drop, covering
-  success, `?` and unwinding. A crash or abort can leave a directory under `<store>/.tmp`; delete it by hand.
+- **Cleanup.** `ScopeDir::create` makes the new directory the working directory; dropping it
+  restores the previous one (Windows cannot delete a process's current directory) and then removes
+  it, covering success, `?` and unwinding. A crash or abort can leave a `.tmp.<random>` directory
+  under the store; delete it by hand.
 - **Working directory.** For one package run gpm changes into the scoped dir and restores the
   previous directory before the scoped dir is removed (Windows cannot delete a process's current
   directory). Everything the host uses meanwhile is an absolute path, and packages run one at a time
@@ -228,35 +238,35 @@ gpm store   add <name> [-p <path>] | remove <names>... | list
 gpm handler add <name> | remove <names>... | list
 gpm add <id> --handler <handler> --store <store> [handler options...]
 gpm remove <ids>... --store <store>
-gpm update [ids...] [--store <store>] [--all]
+gpm update [ids...] [--store <store>] [--all] [-- handler options...]
 gpm list [--store <store>]
 gpm complete <words...>
 ```
 
 `--store` is required except on `update` and `list`; `add` also requires `--handler` (`-H`).
 Handler options are `--<name> <value>` (a boolean flag takes no value), parsed against the handler's
-declaration and resolved against the caller's cwd when the option is declared `path`. `complete`
-is dynamic so handlers unknown at compile time complete too. Names and flags can change cheaply;
-the structure above is what matters.
+declaration and resolved against the caller's cwd when the option is declared `path`. `add` takes
+them as trailing arguments; `update` takes them only after `--`. `complete` is dynamic so handlers
+unknown at compile time complete too. Names and flags can change cheaply; the structure above is
+what matters.
 
 ## Testing
 
 - Unit tests for the pure parts: `confine`, id validation, option parse/complete, manifest round trip.
-- Integration tests build a temp `Context`, create a store, and run `install` with fixture
+- Integration tests build a temp `Context`, create a store, and run the add pipeline with fixture
   handlers that use only `fs` and `sh`, so tests never need the network.
 - `http` stays thin; the GitHub helper is tested against recorded JSON.
 
 ## Build order
 
-1. `context`, `pathutil`, `scopedir`, `package`, `ui`
-2. `config`, `store`
-3. `handlers`, `init`, `store` and `handler` commands (no Lua yet)
-4. `engine` load
-5. `handlers::options`, `complete`
-6. `engine` run: `fs`, `sh`, then `http`
-7. `install/{path,swap}`, `install`
-8. `add`, `remove`, `update`, `list`
-9. Real handlers (GitHub helper, port existing scripts), error messages, README
+1. `context`, `scopedir`, `config::package`, `ui`
+2. `config::{registry, manifest, store}`
+3. `init`, `store` and `handler` commands
+4. `engine` load and run (`fs`, `sh`, `http`), option parsing
+5. add pipeline: the swap in `config::package`
+6. `add`, `complete`
+7. `remove`, `update`, `list`
+8. Real handlers (GitHub helper, port existing scripts), error messages, README
 
 ## Open questions
 

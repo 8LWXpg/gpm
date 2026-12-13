@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::{fs, io};
 
 use serde::{Deserialize, Serialize};
@@ -50,12 +50,12 @@ impl Registry {
 	}
 
 	/// Create new store and add into registry. Error if exists.
-	pub fn add(&mut self, name: String, path: Option<PathBuf>) -> Result<Store> {
+	pub fn add(&mut self, name: String, path: Option<PathBuf>) -> Result<()> {
 		if let Entry::Vacant(e) = self.stores.entry(name.clone()) {
 			let store = Store::create(name, path)?;
-			e.insert(store.path.clone());
-			store_msg!(add, store.name, store.path);
-			Ok(store)
+			store_msg!(add, store.name, &store.path);
+			e.insert(store.path);
+			Ok(())
 		} else {
 			Err(Error::Exists).context(|| format!("store {name}"))
 		}
@@ -88,18 +88,22 @@ impl Registry {
 		}
 	}
 
-	/// `Error::NotFound` if not registered.
+	/// Open store in registry.
 	pub fn open(&self, name: &str) -> Result<Store> {
-		todo!()
+		let path = self
+			.stores
+			.get(name)
+			.ok_or_else(|| Error::NotFound(name.to_owned()))
+			.context(|| format!("store {name}"))?
+			.as_path();
+		Store::open(name.to_owned(), path.to_owned()).context(|| format!("store {name}"))
 	}
 
 	/// Every registered store, sorted by name.
 	pub fn open_all(&self) -> Result<Vec<Store>> {
-		todo!()
-	}
-
-	pub fn get(&self, name: &str) -> Option<&Path> {
-		todo!()
+		self.iter()
+			.map(|(n, p)| Store::open(n.clone(), p.clone()).context(|| format!("store {n}")))
+			.collect()
 	}
 
 	/// Sorted by name.

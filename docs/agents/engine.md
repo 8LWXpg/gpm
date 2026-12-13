@@ -13,7 +13,7 @@ Replace every `todo!()` in `src/engine.rs` and `src/engine/**`
 (`runtime.rs`, `ctx.rs`, `api.rs`, `api/{fs,http,sh}.rs`, tests in `tests.rs`).
 Delete `engine/prelude.rs`: embedded helper modules were dropped.
 
-Out of scope: option parsing/completion, the install pipeline, stores, CLI.
+Out of scope: option completion, the install pipeline, stores, CLI.
 
 ## Design
 
@@ -21,29 +21,32 @@ Out of scope: option parsing/completion, the install pipeline, stores, CLI.
   Handlers are trusted code: **no sandbox**.
 - **One `LoadedHandler` is one package run.** The host loads the handler fresh for each package and
   calls `latest` and `install` on that same instance; `install` is only ever called after `latest`.
-- **The engine knows nothing about temp dirs.** The caller makes the package's temp dir the process
-  working directory before calling `latest`/`install` and restores it afterwards. Host API
-  functions are therefore stateless: relative paths and `sh` use the process cwd. Never call
-  `set_current_dir` inside the engine.
-- `load(name)` resolves the script through the global `CTX`; no directory is passed.
+- **The engine knows nothing about temp dirs.** The caller creates a `ScopeDir`, which becomes the
+  process working directory until it is dropped. Host API functions are therefore stateless: relative
+  paths and `sh` use the process cwd. Never call `set_current_dir` inside the engine.
+- `load(name, ...)` resolves the script through the global `CTX`; no directory is passed.
 
 ## Behaviour
 
 **`load`**: read the handler script (missing: `NotFound`), evaluate it with the path as chunk name,
-expect a table. Ignore unknown keys. Fields:
+expect a table. Takes the package id, the CLI option args and an optional stored `OptionMap`;
+resolves the options and stores the package id plus the result as the handler's `RunContext`.
+Ignore unknown keys. Fields:
 - `requires`: optional array of strings
-- `options`: optional array of `{ name, kind?, positional?, required?, default?, help? }`, built into
-  `OptionSpec` (`kind` default `"string"`; `default` becomes `toml::Value`)
+- `options`: optional table `name = { default, path?, help }`, built into `OptionSpec`. `default`
+  at `[1]` is required and its Lua type fixes the option type (`mlua::Value::String`, `Integer`,
+  `Number` or `Boolean`); `path` is string-only; `help` is required.
 - `latest`, `install`: required functions, kept as `mlua::RegistryKey`
 
-Errors name the field (`options[2].kind: ...`).
+Errors name the field (`options.x.default: ...`).
 
-**`latest(rc)` / `install(rc, version)`**: call with the context table; the result must be a
-non-empty string, returned unchanged (path validation belongs to the caller).
+**`latest()` / `install(version)`**: call with the handler's stored context. `latest` returns a
+non-empty version string unchanged. `install` validates the script's result (relative, inside the
+working directory, existing) and returns it as an absolute `PathBuf`; an empty string is an error.
 
 **`RunContext::to_lua`**: `{ name, options, platform = { os, arch } }`. `os` is
-`"linux"|"windows"|"macos"`; `arch` is `std::env::consts::ARCH`. Options convert from `toml::Value`
-recursively.
+`"linux"|"windows"|"macos"`; `arch` is `std::env::consts::ARCH`. Options are copied in as
+`mlua::Value`, so integer vs number survives. Built per call from the `RunContext` the handler holds.
 
 **Host API** (names and shapes per `meta.lua`; relative paths are relative to the cwd):
 - `fs.find(glob)`: `glob` crate, sorted, first match; raise if none
@@ -85,15 +88,13 @@ recursively.
 In `src/engine/tests.rs`, using fixtures from `tests/fixtures/handlers/`. No network.
 
 The process cwd is global, so tests that run a handler go through one helper that takes a static
-`Mutex`, sets the cwd to a fresh temp dir, runs the closure, and restores the cwd even on panic.
+`Mutex` and creates a `ScopeDir` (which enters it and restores the cwd on drop, even on panic).
 
-- the template: load `handler_template.lua` and check its definition (one positional, required
-  `path` option of kind `path`); run it end to end on a temp file: `latest` is a 12-character
+- the template: load `handler_template.lua` and check its definition (one required `path` option
+  with `path = true`); run it end to end on a temp file: `latest` is a 12-character
   hash, `install` returns the copied file name, and the file changing between the two fails
-- `meta.lua` and the runtime agree: `http` has `get_json`, `get_text`, `redirect`, `download`;
-  `fs` has `find`, `exists`, `sha256`, `copy`; `sh` indexes any name
 - a handler that fails with `error("boom")` reports `boom` with its position
-- `load`: valid fixture and defaults; missing `latest`, bad `kind` each error
+- `load`: valid fixture and defaults; missing `latest`, bad default type, bad `path` each error
 - `latest`/`install`: a fixture using `ctx.name`, `ctx.options`, `ctx.platform`; a file written by
   `latest` is visible in `install`
 - `fs`: `find` order and no-match, `sha256("abc")` is

@@ -9,23 +9,28 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-	// leaves: no model context, caller adds it
 	#[error("{} does not exist", .0.display())]
-	NotFound(PathBuf),
+	NotExists(PathBuf),
 	#[error("already exists")]
 	Exists,
+	#[error("'{0}' not found")]
+	NotFound(String),
 	#[error("invalid id")]
 	InvalidId,
+	#[error("{0}")]
+	Options(String),
+	#[error("missing option '{name}' (pass {flag} <value>)")]
+	MissingOption { name: String, flag: String },
 	#[error("parent directory of '{}' does not exist", .0.display())]
 	ParentNotFound(PathBuf),
+
+	/// For other IO error that cannot have other meaningful explaination.
 	#[error("{}: {source}", path.display())]
 	Io { path: PathBuf, source: io::Error },
 	#[error("toml: {0}")]
 	TomlDe(#[from] toml::de::Error),
 	#[error("toml: {0}")]
 	TomlSer(#[from] toml::ser::Error),
-	#[error("api {found} unsupported, host supports {supported}")]
-	UnsupportedApi { found: u32, supported: u32 },
 	#[error("required tool '{0}' not found")]
 	MissingTool(String),
 	#[error("invalid path '{path}': {reason}")]
@@ -40,10 +45,19 @@ pub enum Error {
 
 impl Error {
 	/// Innermost error, for matching in tests: `matches!(e.root(), Error::NotFound(_))`.
+	#[cfg(test)]
 	pub fn root(&self) -> &Error {
 		match self {
 			Self::Context { source, .. } => source.root(),
 			e => e,
+		}
+	}
+
+	/// A handler returned a path that cannot be installed.
+	pub fn invalid_result<S: Into<String>>(path: S, reason: S) -> Self {
+		Self::InvalidResult {
+			path: path.into(),
+			reason: reason.into(),
 		}
 	}
 }

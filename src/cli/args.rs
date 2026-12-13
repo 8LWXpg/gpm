@@ -1,5 +1,4 @@
 use std::path::PathBuf;
-use std::sync::LazyLock;
 
 use clap::builder::styling;
 use clap::{Args, Parser, Subcommand};
@@ -182,13 +181,17 @@ pub struct UpdateArgs {
 	/// Package ids; with none and without `--all`, only check for updates
 	pub ids: Vec<String>,
 
-	/// Store to use [default: all stores]
+	/// Store to use
 	#[clap(short, long)]
-	pub store: Option<String>,
+	pub store: String,
 
 	/// Update every outdated package
-	#[clap(short, long)]
+	#[clap(short, long, conflicts_with_all = ["ids", "options"])]
 	pub all: bool,
+
+	/// Handler-specific options after `--`, parsed against the handler's declaration
+	#[clap(last = true, allow_hyphen_values = true)]
+	pub options: Vec<String>,
 }
 
 #[derive(Debug, Args)]

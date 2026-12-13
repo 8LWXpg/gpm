@@ -23,6 +23,15 @@ impl Manifest {
 		dir.join(MANIFEST_FILE)
 	}
 
+	/// Reject ids that cannot name a package: empty, or the manifest file itself.
+	pub fn check_id(id: &str) -> Result<()> {
+		if id.is_empty() || id == MANIFEST_FILE {
+			Err(Error::InvalidId)
+		} else {
+			Ok(())
+		}
+	}
+
 	/// Loads dir/MANIFEST_FILE, empty if not exist.
 	pub fn load(dir: &Path) -> Result<Self> {
 		let path = Self::get_path(dir);
@@ -57,7 +66,7 @@ impl Manifest {
 		let text = match fs::read_to_string(path) {
 			Ok(text) => text,
 			Err(e) if e.kind() == io::ErrorKind::NotFound => {
-				return Err(Error::NotFound(path.into()));
+				return Err(Error::NotExists(path.into()));
 			}
 			Err(e) => {
 				return Err(Error::Io {

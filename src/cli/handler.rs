@@ -1,10 +1,10 @@
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::{ErrorKind, Write};
 use std::path::PathBuf;
 
 use crate::cli::args::{HandlerAddArgs, HandlerCommand, HandlerRemoveArgs};
-use crate::config::handlers::script_path;
 use crate::context::CTX;
+use crate::engine::script_path;
 use crate::error::{Error, IoResultExt, Result, ResultExt};
 use crate::ui::{add, error, info, remove};
 
@@ -15,23 +15,6 @@ pub fn handler(cmd: HandlerCommand) -> Result<()> {
 		HandlerCommand::Add(args) => handler_add(args),
 		HandlerCommand::Remove(args) => handler_remove(args),
 		HandlerCommand::List => handler_list(),
-	}
-}
-
-#[inline]
-pub fn list_lua() -> Vec<(String, PathBuf)> {
-	if let Ok(dir) = fs::read_dir(&CTX.handlers_dir) {
-		dir.filter_map(|e| {
-			let path = e.ok()?.path();
-			if path.extension()? != "lua" {
-				return None;
-			}
-			let name = path.file_stem()?.to_str()?.to_owned();
-			Some((name, path))
-		})
-		.collect()
-	} else {
-		Vec::new()
 	}
 }
 
@@ -66,7 +49,15 @@ fn handler_remove(args: HandlerRemoveArgs) -> Result<()> {
 }
 
 fn handler_list() -> Result<()> {
-	for (name, path) in list_lua() {
+	let lua = fs::read_dir(&CTX.handlers_dir).at(&CTX.handlers_dir)?.filter_map(|e| {
+		let path = e.ok()?.path();
+		if path.extension()? != "lua" {
+			return None;
+		}
+		let name = path.file_stem()?.to_str()?.to_owned();
+		Some((name, path))
+	});
+	for (name, path) in lua {
 		info!("{} {} ({})", "handler".cyan(), name, path.display());
 	}
 	Ok(())

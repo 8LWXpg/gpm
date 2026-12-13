@@ -5,7 +5,6 @@ use std::path::Path;
 use std::{fs, io};
 
 use mlua::{Lua, LuaSerdeExt};
-use ureq::ResponseExt;
 
 pub fn register(lua: &Lua) -> mlua::Result<()> {
 	let http = lua.create_table()?;

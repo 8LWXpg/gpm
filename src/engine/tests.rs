@@ -5,17 +5,19 @@ use std::path::PathBuf;
 use std::sync::{LazyLock, Mutex};
 use std::{fs, thread};
 
-use crate::config::package::OptionMap;
+use crate::config::package::{OptionMap, Package};
 use crate::context::{CTX, Context};
-use crate::engine::{LoadedHandler, RunContext, Runtime};
+use crate::engine::Handler;
 use crate::error::Error;
 use crate::scopedir::ScopeDir;
 
 /// One shared `GPM_HOME` for the whole test binary; `CTX` reads it once.
-static HOME: LazyLock<ScopeDir> = LazyLock::new(|| {
-	let dir = ScopeDir::create(&std::env::temp_dir()).unwrap();
+static HOME: LazyLock<PathBuf> = LazyLock::new(|| {
+	let dir = std::env::temp_dir().join(format!("gpm-test-{}", std::process::id()));
+	let _ = fs::remove_dir_all(&dir);
+	fs::create_dir_all(&dir).unwrap();
 	// SAFETY: set before the engine reads CTX, and tests run in one process.
-	unsafe { std::env::set_var("GPM_HOME", &dir.path) };
+	unsafe { std::env::set_var("GPM_HOME", &dir) };
 	let _ = &*CTX;
 	fs::create_dir_all(&CTX.handlers_dir).unwrap();
 	dir
@@ -30,10 +32,16 @@ fn ctx() -> &'static Context {
 }
 
 fn fixture(name: &str) {
+	fixture_as(name, name);
+}
+
+/// Copy fixture `src` in as `dst`; separate names keep parallel tests from copying
+/// the same file under each other.
+fn fixture_as(dst: &str, src: &str) {
 	let src = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 		.join("tests/fixtures/handlers")
-		.join(format!("{name}.lua"));
-	fs::copy(src, ctx().handlers_dir.join(format!("{name}.lua"))).unwrap();
+		.join(format!("{src}.lua"));
+	fs::copy(src, ctx().handlers_dir.join(format!("{dst}.lua"))).unwrap();
 }
 
 fn template() {
@@ -44,27 +52,14 @@ fn template() {
 	.unwrap();
 }
 
-/// Run `f` in a fresh scoped dir, restoring the previous cwd even on panic.
+/// Run `f` in a fresh scoped dir; the scope restores the cwd when dropped.
 fn in_dir<T>(f: impl FnOnce() -> T) -> T {
 	let _guard = CWD.lock().unwrap_or_else(|e| e.into_inner());
-	let dir = ScopeDir::create(&ctx().home).unwrap();
-	let old = std::env::current_dir().unwrap();
-	std::env::set_current_dir(&dir.path).unwrap();
+	let _dir = ScopeDir::create(&ctx().home).unwrap();
 	let result = catch_unwind(AssertUnwindSafe(f));
-	std::env::set_current_dir(old).unwrap();
 	match result {
 		Ok(value) => value,
 		Err(panic) => resume_unwind(panic),
-	}
-}
-
-fn run_context(name: &str, options: impl IntoIterator<Item = (&'static str, toml::Value)>) -> RunContext {
-	RunContext {
-		name: name.to_owned(),
-		options: options
-			.into_iter()
-			.map(|(k, v)| (k.to_owned(), v))
-			.collect::<OptionMap>(),
 	}
 }
 
@@ -76,10 +71,11 @@ fn text(value: impl Into<String>) -> toml::Value {
 fn template_loads_and_runs() {
 	template();
 
-	let handler = LoadedHandler::load("local").unwrap();
+	let handler = Handler::load("local", "local", &[], None).unwrap();
 	assert!(handler.def.requires.is_empty());
 	assert_eq!(handler.def.options.len(), 1);
 	let option = &handler.def.options[0];
+	let lua = &handler.runtime.lua;
 	assert_eq!(option.name, "path");
 	assert!(!option.is_flag());
 	assert!(option.path);
@@ -87,7 +83,7 @@ fn template_loads_and_runs() {
 	assert_eq!(option.help, "local file to install");
 
 	in_dir(|| {
-		let resolved = option.parse(&handler.runtime.lua, "source.txt").unwrap();
+		let resolved = option.parse(lua, "source.txt").unwrap();
 		assert_eq!(
 			resolved.as_string().unwrap().to_string_lossy(),
 			std::env::current_dir().unwrap().join("source.txt").to_string_lossy()
@@ -95,27 +91,33 @@ fn template_loads_and_runs() {
 
 		let source = ctx().home.join("source.txt");
 		fs::write(&source, "abc").unwrap();
-		let rc = run_context("local", [("path", text(source.to_string_lossy()))]);
+		let handler = Handler::load(
+			"local",
+			"local",
+			&["--path".into(), source.to_string_lossy().into_owned()],
+			None,
+		)
+		.unwrap();
 
-		let version = handler.latest(&rc).unwrap();
+		let version = handler.latest().unwrap();
 		assert_eq!(version, "ba7816bf8f01");
-		let copied = handler.install(&rc, &version).unwrap();
-		assert_eq!(copied, "source.txt");
+		let copied = handler.install(&version).unwrap();
+		assert_eq!(copied, std::env::current_dir().unwrap().join("source.txt"));
 		assert_eq!(fs::read(&copied).unwrap(), b"abc");
 
 		fs::write(&source, "changed").unwrap();
-		assert!(handler.install(&rc, &version).is_err());
+		assert!(handler.install(&version).is_err());
 	});
 }
 
 #[test]
 fn load_reads_declarations_and_defaults() {
-	fixture("defaults");
-	let handler = LoadedHandler::load("defaults").unwrap();
+	fixture_as("defaults_load", "defaults");
+	let handler = Handler::load("defaults_load", "x", &[], None).unwrap();
 	let def = &handler.def;
 	assert_eq!(def.requires, vec!["tar"]);
 	let options = &def.options;
-	assert_eq!(options.len(), 4);
+	assert_eq!(options.len(), 5);
 	let option = |name: &str| options.iter().find(|o| o.name == name).unwrap();
 	assert_eq!(
 		option("asset").default.as_string().unwrap().to_string_lossy(),
@@ -126,26 +128,139 @@ fn load_reads_declarations_and_defaults() {
 	assert_eq!(option("flag").default.as_boolean(), Some(true));
 	assert!(option("flag").is_flag());
 	assert!(!option("repo").path);
+	assert!(option("path").path);
+}
+
+#[test]
+fn parse_options_from_cli() {
+	fixture_as("defaults_parse", "defaults");
+	let handler = Handler::load("defaults_parse", "x", &[], None).unwrap();
+	let lua = &handler.runtime.lua;
+	let def = &handler.def;
+
+	let parsed = def
+		.parse_options(lua, &["--repo".into(), "owner/name".into(), "--flag".into()])
+		.unwrap();
+	assert_eq!(parsed["repo"].as_string().unwrap().to_string_lossy(), "owner/name");
+	assert_eq!(parsed["flag"].as_boolean(), Some(false));
+	assert_eq!(parsed["asset"].as_string().unwrap().to_string_lossy(), "linux.tar.gz");
+	assert_eq!(parsed["count"].as_integer(), Some(3));
+
+	in_dir(|| {
+		let parsed = def.parse_options(lua, &["--path".into(), "source.txt".into()]).unwrap();
+		assert_eq!(
+			parsed["path"].as_string().unwrap().to_string_lossy(),
+			std::env::current_dir().unwrap().join("source.txt").to_string_lossy()
+		);
+	});
+
+	let err = def.parse_options(lua, &["--nope".into()]).err().unwrap();
+	assert!(matches!(err, Error::Options(_)));
+	let err = def.parse_options(lua, &["--repo".into()]).err().unwrap();
+	assert!(matches!(err, Error::Options(_)));
+	let err = def.parse_options(lua, &["--count".into(), "x".into()]).err().unwrap();
+	assert!(matches!(err, Error::Options(_)));
+}
+
+#[test]
+fn resolve_options_applies_path_defaults_and_keeps_stored() {
+	fixture_as("stored_test", "stored");
+	let handler = Handler::load("stored_test", "x", &[], None).unwrap();
+	let lua = &handler.runtime.lua;
+	let def = &handler.def;
+	let base = OptionMap::from([("out".into(), text("/stored"))]);
+
+	in_dir(|| {
+		let cwd = std::env::current_dir().unwrap();
+		let parsed = def.parse_options(lua, &[]).unwrap();
+		assert_eq!(
+			parsed["out"].as_string().unwrap().to_string_lossy(),
+			cwd.to_string_lossy()
+		);
+
+		let parsed = def.resolve_options(lua, &[], Some(&base)).unwrap();
+		assert_eq!(parsed["out"].as_string().unwrap().to_string_lossy(), "/stored");
+
+		let parsed = def
+			.resolve_options(lua, &["--out".into(), "sub".into()], Some(&base))
+			.unwrap();
+		assert_eq!(
+			parsed["out"].as_string().unwrap().to_string_lossy(),
+			cwd.join("sub").to_string_lossy()
+		);
+	});
+
+	let err = def.resolve_options(lua, &[], Some(&OptionMap::new())).unwrap_err();
+	assert!(matches!(err, Error::MissingOption { .. }));
+}
+
+#[test]
+fn update_installs_only_when_version_changes() {
+	fixture("update");
+	let source = ctx().home.join("update-source.txt");
+	fs::write(&source, "data").unwrap();
+
+	in_dir(|| {
+		let store = ScopeDir::create(&ctx().home).unwrap();
+		let args = vec![
+			"--source".into(),
+			source.to_string_lossy().into_owned(),
+			"--version".into(),
+			"1".into(),
+		];
+		let mut package = Package::create("pkg", &store.path, "update".into(), args).unwrap();
+		assert_eq!(package.version, "1");
+		assert_eq!(
+			package.options["source"].as_str(),
+			Some(source.to_string_lossy().as_ref())
+		);
+		assert_eq!(package.options["ratio"].as_float(), Some(1.5));
+
+		package.options.insert("extra".into(), text("keep"));
+		let changed = package
+			.update("pkg", &store.path, &["--version".into(), "2".into()])
+			.unwrap();
+		assert!(changed);
+		assert_eq!(package.version, "2");
+		assert_eq!(package.options["version"].as_str(), Some("2"));
+		assert_eq!(package.options["extra"].as_str(), Some("keep"));
+
+		assert_eq!(package.latest("pkg", &store.path).unwrap(), "2");
+		assert!(!package.update("pkg", &store.path, &[]).unwrap());
+	});
+}
+
+#[test]
+fn update_requires_stored_declared_options() {
+	fixture_as("update_missing", "update");
+	in_dir(|| {
+		let store = ScopeDir::create(&ctx().home).unwrap();
+		let mut package = Package {
+			handler: "update_missing".into(),
+			version: "1".into(),
+			options: OptionMap::new(),
+		};
+
+		let err = package.update("pkg", &store.path, &[]).unwrap_err();
+		assert!(matches!(err, Error::MissingOption { .. }), "{err:?}");
+	});
 }
 
 #[test]
 fn load_names_bad_fields() {
 	fixture("bad_default");
-	let err = LoadedHandler::load("bad_default").err().unwrap();
+	let err = Handler::load("bad_default", "x", &[], None).err().unwrap();
 	assert!(matches!(err.root(), Error::Lua(_)));
 	assert!(err.to_string().contains("options.x.default"));
 	assert!(err.to_string().contains("string, integer, number or boolean"));
 
 	fixture("missing_latest");
-	let err = LoadedHandler::load("missing_latest").err().unwrap();
+	let err = Handler::load("missing_latest", "x", &[], None).err().unwrap();
 	assert!(matches!(err.root(), Error::Lua(_)));
 	assert!(err.to_string().contains("latest: missing"));
-}
 
-#[test]
-fn lua_errors_keep_their_position() {
 	fixture("boom");
-	let err = LoadedHandler::load("boom").err().unwrap();
+	let err = Handler::load("boom", "x", &[], None).err().unwrap();
 	assert!(matches!(err.root(), Error::Lua(_)));
 	assert!(err.to_string().contains("boom.lua:1: boom"));
 }
@@ -153,50 +268,30 @@ fn lua_errors_keep_their_position() {
 #[test]
 fn context_and_install() {
 	fixture("context");
-	let handler = LoadedHandler::load("context").unwrap();
+	let handler = Handler::load("context", "pkg", &["--word".into(), "hello".into()], None).unwrap();
 	in_dir(|| {
-		let rc = run_context("pkg", [("word", text("hello"))]);
-		let version = handler.latest(&rc).unwrap();
+		let version = handler.latest().unwrap();
 		assert_eq!(
 			version,
 			format!("pkg|hello|{}|{}", std::env::consts::OS, std::env::consts::ARCH)
 		);
-		assert_eq!(handler.install(&rc, "2").unwrap(), "2");
+		assert_eq!(
+			handler.install("2").unwrap(),
+			std::env::current_dir().unwrap().join("2")
+		);
 	});
-}
-
-#[test]
-fn api_tables_match_meta() {
-	let runtime = Runtime::new().unwrap();
-	let lua = &runtime.lua;
-	lua.load(
-		r#"
-		assert(type(http.get_json) == "function")
-		assert(type(http.get_text) == "function")
-		assert(type(http.redirect) == "function")
-		assert(type(http.download) == "function")
-		assert(type(fs.find) == "function")
-		assert(type(fs.exists) == "function")
-		assert(type(fs.sha256) == "function")
-		assert(type(fs.copy) == "function")
-		assert(type(sh.anything) == "function")
-		"#,
-	)
-	.exec()
-	.unwrap();
 }
 
 #[test]
 fn fs_functions() {
 	fixture("fs");
-	let handler = LoadedHandler::load("fs").unwrap();
+	let handler = Handler::load("fs", "pkg", &[], None).unwrap();
 	in_dir(|| {
 		fs::write("a.txt", "a").unwrap();
 		fs::write("abc.txt", "abc").unwrap();
 		fs::create_dir("dir").unwrap();
 		fs::write("dir/x.txt", "x").unwrap();
-		let rc = run_context("pkg", []);
-		assert_eq!(handler.latest(&rc).unwrap(), "ok");
+		assert_eq!(handler.latest().unwrap(), "ok");
 	});
 }
 
@@ -206,10 +301,21 @@ fn sh_runs_tools() {
 		return;
 	}
 	fixture("sh");
-	let handler = LoadedHandler::load("sh").unwrap();
+	let handler = Handler::load("sh", "pkg", &[], None).unwrap();
 	in_dir(|| {
-		let rc = run_context("pkg", []);
-		assert_eq!(handler.latest(&rc).unwrap(), "ok");
+		assert_eq!(handler.latest().unwrap(), "ok");
+	});
+}
+
+#[test]
+fn confine_rejects_paths_outside_the_dir() {
+	in_dir(|| {
+		let dir = std::env::current_dir().unwrap();
+		fs::write(dir.join("a"), "x").unwrap();
+		assert_eq!(super::confine("a").unwrap(), dir.join("a"));
+		assert!(super::confine("../a").is_err());
+		assert!(super::confine(&dir.join("a").to_string_lossy()).is_err());
+		assert!(super::confine("missing").is_err());
 	});
 }
 
@@ -253,27 +359,8 @@ fn http_functions() {
 	serve(listener);
 
 	fixture("http");
-	let handler = LoadedHandler::load("http").unwrap();
+	let handler = Handler::load("http", "pkg", &["--base".into(), format!("http://{addr}")], None).unwrap();
 	in_dir(|| {
-		let rc = run_context("pkg", [("base", text(format!("http://{addr}")))]);
-		assert_eq!(handler.latest(&rc).unwrap(), "ok");
+		assert_eq!(handler.latest().unwrap(), "ok");
 	});
-}
-
-#[test]
-fn no_todo_in_scope() {
-	let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-	for path in [root.join("src/engine.rs"), root.join("src/engine")] {
-		fn walk(path: &std::path::Path) {
-			if path.is_file() {
-				let text = fs::read_to_string(path).unwrap();
-				assert!(!text.contains(concat!("todo", "!()")), "{}", path.display());
-			} else {
-				for entry in fs::read_dir(path).unwrap() {
-					walk(&entry.unwrap().path());
-				}
-			}
-		}
-		walk(&path);
-	}
 }

@@ -1,7 +1,5 @@
 use std::io::{self, Write};
 
-use crate::error::Result;
-
 /// `println!` with custom color and symbol, does nothing if [`json`] is `true`.
 macro_rules! print_message {
 	($symbol:expr, $color:ident, $($arg:tt)*) => {{
@@ -34,16 +32,11 @@ macro_rules! warning {
 }
 pub(crate) use warning;
 
-/// For a chained error: `error!("{}", err)`.
+/// Prints error message: `error!("{e}")`.
 macro_rules! error {
 	($($arg:tt)*) => { $crate::ui::eprint_message!("×", bright_red, $($arg)*) };
 }
 pub(crate) use error;
-
-/// Print the fatal error from `main`.
-pub fn fail(error: impl std::fmt::Display) {
-	error!("{error}");
-}
 
 /// Print message for adding an item.
 macro_rules! add {
@@ -52,10 +45,10 @@ macro_rules! add {
 pub(crate) use add;
 
 /// Print message for cloning an item.
-macro_rules! clone {
+macro_rules! equal {
     ($($arg:tt)*) => { $crate::ui::print_message!("=", bright_blue, $($arg)*) };
 }
-pub(crate) use clone;
+pub(crate) use equal;
 
 /// Print message for removing an item.
 macro_rules! remove {

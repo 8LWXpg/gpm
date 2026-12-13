@@ -1,5 +1,8 @@
 ---@type gpm.Handler
 return {
+	options = {
+		base = { "", help = "http base url" },
+	},
 	latest = function(ctx)
 		local base = ctx.options.base
 		assert(http.get_text(base .. "/text") == "hello")

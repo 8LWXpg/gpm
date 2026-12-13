@@ -1,8 +1,6 @@
 use crate::cli::args::{StoreAddArgs, StoreCommand, StoreRemoveArgs};
 use crate::config::registry::Registry;
-use crate::config::store::Store;
 use crate::error::Result;
-use crate::ui::{add, remove, success};
 
 pub fn store(cmd: StoreCommand) -> Result<()> {
 	match cmd {
@@ -14,7 +12,7 @@ pub fn store(cmd: StoreCommand) -> Result<()> {
 
 fn store_add(args: StoreAddArgs) -> Result<()> {
 	let mut reg = Registry::load()?;
-	let store = reg.add(args.name, args.path)?;
+	reg.add(args.name, args.path)?;
 	reg.save()?;
 	Ok(())
 }
