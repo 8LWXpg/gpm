@@ -20,7 +20,7 @@ impl ScopeDir {
 	/// Create `<root>/.tmp.<random>`; `root` must already exist.
 	pub fn create(root: &Path) -> Result<Self> {
 		if !root.exists() {
-			return Err(Error::NotExists(root.to_owned()));
+			return Err(Error::notfound(root.display()));
 		}
 		let previous = env::current_dir().at(".")?;
 		let path = root.join(format!(

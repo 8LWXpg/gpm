@@ -1,6 +1,6 @@
 use crate::cli::args::UpdateArgs;
 use crate::config::registry::Registry;
-use crate::error::{Error, Result, ResultExt};
+use crate::error::{Kind, Result, ResultExt};
 use crate::ui::{equal, info, success};
 
 pub fn update(cmd: UpdateArgs) -> Result<()> {
@@ -8,7 +8,7 @@ pub fn update(cmd: UpdateArgs) -> Result<()> {
 	let mut store = reg.open(&cmd.store)?;
 
 	if !cmd.options.is_empty() && cmd.ids.len() != 1 {
-		return Err(Error::Options("handler options need exactly one package".into()));
+		return Err(Kind::Invalid("handler options need exactly one package".into()).into());
 	}
 
 	if cmd.all {

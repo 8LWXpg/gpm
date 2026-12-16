@@ -8,7 +8,7 @@ use std::{fs, thread};
 use crate::config::package::{OptionMap, Package};
 use crate::context::{CTX, Context};
 use crate::engine::Handler;
-use crate::error::Error;
+use crate::error::Kind;
 use crate::scopedir::ScopeDir;
 
 /// One shared `GPM_HOME` for the whole test binary; `CTX` reads it once.
@@ -154,12 +154,11 @@ fn parse_options_from_cli() {
 		);
 	});
 
-	let err = def.parse_options(lua, &["--nope".into()]).err().unwrap();
-	assert!(matches!(err, Error::Options(_)));
-	let err = def.parse_options(lua, &["--repo".into()]).err().unwrap();
-	assert!(matches!(err, Error::Options(_)));
-	let err = def.parse_options(lua, &["--count".into(), "x".into()]).err().unwrap();
-	assert!(matches!(err, Error::Options(_)));
+	for args in [&["--nope"][..], &["--repo"][..], &["--count", "x"][..]] {
+		let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+		let err = def.parse_options(lua, &args).unwrap_err();
+		assert!(matches!(err.kind, Kind::Invalid(_)));
+	}
 }
 
 #[test]
@@ -191,7 +190,7 @@ fn resolve_options_applies_path_defaults_and_keeps_stored() {
 	});
 
 	let err = def.resolve_options(lua, &[], Some(&OptionMap::new())).unwrap_err();
-	assert!(matches!(err, Error::MissingOption { .. }));
+	assert!(matches!(err.kind, Kind::Invalid(_)));
 }
 
 #[test]
@@ -242,7 +241,7 @@ fn update_requires_stored_declared_options() {
 		};
 
 		let err = package.update("pkg", &store.path, &[]).unwrap_err();
-		assert!(matches!(err, Error::MissingOption { .. }), "{err:?}");
+		assert!(matches!(err.kind, Kind::Invalid(_)), "{err:?}");
 	});
 }
 
@@ -250,18 +249,18 @@ fn update_requires_stored_declared_options() {
 fn load_names_bad_fields() {
 	fixture("bad_default");
 	let err = Handler::load("bad_default", "x", &[], None).err().unwrap();
-	assert!(matches!(err.root(), Error::Lua(_)));
+	assert!(matches!(err.kind, Kind::Lua(_)));
 	assert!(err.to_string().contains("options.x.default"));
 	assert!(err.to_string().contains("string, integer, number or boolean"));
 
 	fixture("missing_latest");
 	let err = Handler::load("missing_latest", "x", &[], None).err().unwrap();
-	assert!(matches!(err.root(), Error::Lua(_)));
+	assert!(matches!(err.kind, Kind::Lua(_)));
 	assert!(err.to_string().contains("latest: missing"));
 
 	fixture("boom");
 	let err = Handler::load("boom", "x", &[], None).err().unwrap();
-	assert!(matches!(err.root(), Error::Lua(_)));
+	assert!(matches!(err.kind, Kind::Lua(_)));
 	assert!(err.to_string().contains("boom.lua:1: boom"));
 }
 

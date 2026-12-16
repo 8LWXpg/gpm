@@ -89,7 +89,7 @@ pub struct HandlerDef {
 ```
 
 `OptionSpec::from_table` reads `option[1]`, `option.path` and `option.help` by hand. It never
-goes through `from_value`. Declaration errors are `Error::Lua` and name the field:
+goes through `from_value`. Declaration errors are `Kind::Lua` and name the field:
 
 - `options.x.default: missing`
 - `options.x.default: expected a string, integer, number or boolean`
@@ -106,7 +106,7 @@ impl OptionSpec {
 }
 ```
 
-`parse` returns `Error::Options` for a bad type:
+`parse` returns `Kind::Invalid` for a bad type:
 
 - `option '--jobs': expected integer, got 'abc'`
 - `option '--scale': expected number, got 'abc'`
@@ -155,7 +155,7 @@ Rules:
 - Add (`base = None`): every declared name is inserted from its default. Defaults are resolved
   as paths too, so `outdir = { ".", path = true }` is stored as the caller's cwd.
 - Update (`base = Some`): start from the stored map, apply CLI overrides, never apply defaults.
-  A declared name missing from the result is `Error::MissingOption`:
+  A declared name missing from the result is `Kind::Invalid`:
   `missing option 'jobs' (pass --jobs <value>)`.
 - Stored keys that are not in the declaration are kept and passed through to `ctx.options`.
 - Stored path values are already absolute and are **not** resolved again. Only a CLI override
@@ -322,7 +322,7 @@ end,
 - `HandlerDef::parse_options` add: defaults applied, flag `!default`, path default and CLI path
   made absolute against the cwd, unknown flag, missing value, bad type.
 - `HandlerDef::resolve_options` update: stored value kept, override replaces and is absolutized,
-  missing declared name gives `MissingOption`, unknown stored key preserved, stored path not
+  missing declared name gives `Invalid`, unknown stored key preserved, stored path not
   changed.
 - Update pipeline: changed version installs and updates the record; same version is a no-op;
   a stored map missing a declared option fails.
@@ -342,9 +342,8 @@ end,
 - [x] Stored path values are not resolved again on update.
 - [x] `cli/args.rs` puts update options after `--` and `cli/update.rs` rejects them unless
       exactly one package is named.
-- [x] `Error::MissingOption`, `Error::Options` and `Error::PackageNotFound` exist.
+- [x] `Kind::Invalid` exists.
 - [x] Options are persisted only after a successful install.
 - [x] `meta.lua` has `gpm.Option`.
 - [ ] Handler help and completion read `OptionSpec.help`.
-- [ ] `--name=value`, `--no-name`, and underscore-to-dash flags.
-- [ ] Multi-package update continues after one failure.
+- [x] Multi-package update continues after one failure.

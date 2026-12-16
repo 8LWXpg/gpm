@@ -1,64 +1,91 @@
-//! Error types. Domain errors are typed so tests can match on them;
-//! leaves carry no model context, each layer adds it with [`ResultExt::context`].
+//! Error types. Domain failures are variants of [`Kind`]; each layer adds
+//! context with [`ResultExt::context`].
 
-use std::fmt::Display;
+use std::fmt::{self, Display};
 use std::io;
 use std::path::PathBuf;
 
 pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, thiserror::Error)]
-pub enum Error {
-	#[error("{} does not exist", .0.display())]
-	NotExists(PathBuf),
+pub enum Kind {
+	#[error("not found")]
+	NotFound,
 	#[error("already exists")]
 	Exists,
-	#[error("'{0}' not found")]
-	NotFound(String),
-	#[error("invalid id")]
-	InvalidId,
 	#[error("{0}")]
-	Options(String),
-	#[error("missing option '{name}' (pass {flag} <value>)")]
-	MissingOption { name: String, flag: String },
-	#[error("parent directory of '{}' does not exist", .0.display())]
-	ParentNotFound(PathBuf),
-
-	/// For other IO error that cannot have other meaningful explaination.
-	#[error("{}: {source}", path.display())]
-	Io { path: PathBuf, source: io::Error },
+	Invalid(String),
 	#[error("toml: {0}")]
-	TomlDe(#[from] toml::de::Error),
-	#[error("toml: {0}")]
-	TomlSer(#[from] toml::ser::Error),
-	#[error("required tool '{0}' not found")]
-	MissingTool(String),
-	#[error("invalid path '{path}': {reason}")]
-	InvalidResult { path: String, reason: String },
+	Toml(String),
 	#[error("{0}")]
 	Lua(String),
+	/// Last resort, anything not mapped above.
+	#[error("{0}")]
+	Io(io::Error),
+}
 
-	// layer
-	#[error("{context}: {source}")]
-	Context { context: String, source: Box<Error> },
+#[derive(Debug)]
+pub struct Error {
+	pub kind: Kind,
+	ctx: Vec<String>, // innermost first
 }
 
 impl Error {
-	/// Innermost error, for matching in tests: `matches!(e.root(), Error::NotFound(_))`.
-	#[cfg(test)]
-	pub fn root(&self) -> &Error {
-		match self {
-			Self::Context { source, .. } => source.root(),
-			e => e,
-		}
+	/// A missing thing, e.g. `Error::notfound(format!("store '{name}'"))`.
+	pub fn notfound<C: Display>(context: C) -> Self {
+		Self::from(Kind::NotFound).context(context)
 	}
 
 	/// A handler returned a path that cannot be installed.
 	pub fn invalid_result<S: Into<String>>(path: S, reason: S) -> Self {
-		Self::InvalidResult {
-			path: path.into(),
-			reason: reason.into(),
+		Self::from(Kind::Invalid(reason.into())).context(format!("invalid path '{}'", path.into()))
+	}
+
+	pub fn context(mut self, c: impl Display) -> Self {
+		self.ctx.push(c.to_string());
+		self
+	}
+}
+
+impl Display for Error {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		for c in self.ctx.iter().rev() {
+			write!(f, "{c}: ")?;
 		}
+		write!(f, "{}", self.kind)
+	}
+}
+
+impl std::error::Error for Error {
+	fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+		Some(&self.kind)
+	}
+}
+
+impl<E: Into<Kind>> From<E> for Error {
+	fn from(e: E) -> Self {
+		Self {
+			kind: e.into(),
+			ctx: Vec::new(),
+		}
+	}
+}
+
+impl From<mlua::error::Error> for Kind {
+	fn from(value: mlua::error::Error) -> Self {
+		Self::Lua(value.to_string())
+	}
+}
+
+impl From<toml::de::Error> for Kind {
+	fn from(value: toml::de::Error) -> Self {
+		Self::Toml(value.to_string())
+	}
+}
+
+impl From<toml::ser::Error> for Kind {
+	fn from(value: toml::ser::Error) -> Self {
+		Self::Toml(value.to_string())
 	}
 }
 
@@ -69,10 +96,7 @@ pub trait ResultExt<T> {
 
 impl<T, E: Into<Error>> ResultExt<T> for std::result::Result<T, E> {
 	fn context<C: Display>(self, ctx: impl FnOnce() -> C) -> Result<T> {
-		self.map_err(|e| Error::Context {
-			context: ctx().to_string(),
-			source: Box::new(e.into()),
-		})
+		self.map_err(|e| e.into().context(ctx()))
 	}
 }
 
@@ -82,15 +106,7 @@ pub trait IoResultExt<T> {
 
 impl<T> IoResultExt<T> for io::Result<T> {
 	fn at(self, path: impl Into<PathBuf>) -> Result<T> {
-		self.map_err(|source| Error::Io {
-			path: path.into(),
-			source,
-		})
-	}
-}
-
-impl From<mlua::error::Error> for Error {
-	fn from(value: mlua::error::Error) -> Self {
-		Self::Lua(value.to_string())
+		let path = path.into();
+		self.map_err(|e| Error::from(Kind::Io(e)).context(path.display()))
 	}
 }

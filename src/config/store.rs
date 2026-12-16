@@ -7,7 +7,7 @@ use std::{fs, io};
 use crate::config::manifest::Manifest;
 use crate::config::package::Package;
 use crate::context::CTX;
-use crate::error::{Error, IoResultExt, Result, ResultExt};
+use crate::error::{Error, IoResultExt, Kind, Result, ResultExt};
 use crate::ui::{add, equal, error, info, success};
 
 macro_rules! pkg_msg {
@@ -32,16 +32,17 @@ impl Store {
 			Some(p) => p,
 			None => CTX.stores_dir.join(&name),
 		};
-		fs::create_dir(&path)
-			.map_err(|e| match e.kind() {
-				io::ErrorKind::NotFound => Error::ParentNotFound(path.clone()),
-				io::ErrorKind::AlreadyExists => Error::Exists,
-				_ => Error::Io {
-					path: path.clone(),
-					source: e,
-				},
-			})
-			.context(|| format!("store {name}"))?;
+		match fs::create_dir(&path) {
+			Ok(()) => {}
+			Err(e) if e.kind() == io::ErrorKind::NotFound => {
+				return Err(Error::notfound(format!("parent directory of '{}'", path.display())))
+					.context(|| format!("store {name}"));
+			}
+			Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+				return Err(Kind::Exists).context(|| format!("store {name}"));
+			}
+			Err(e) => return Err(e).at(&path).context(|| format!("store {name}")),
+		}
 		let path = absolute(path)?;
 		let manifest = Manifest::load(&path).context(|| format!("store {name}"))?;
 		manifest.save(&path).context(|| format!("store {name}"))?;
@@ -64,7 +65,7 @@ impl Store {
 			e.insert(package);
 			Ok(())
 		} else {
-			Err(Error::Exists).context(|| format!("package {id}"))
+			Err(Kind::Exists).context(|| format!("package {id}"))
 		}
 	}
 
@@ -98,8 +99,7 @@ impl Store {
 			.manifest
 			.packages
 			.get_mut(id)
-			.ok_or_else(|| Error::NotFound(id.to_owned()))
-			.context(|| format!("package {id}"))?;
+			.ok_or_else(|| Error::notfound(format!("package '{id}'")))?;
 		if package.update(id, &path, args).context(|| format!("package {id}"))? {
 			pkg_msg!(add, id, &package.version);
 			Ok(true)

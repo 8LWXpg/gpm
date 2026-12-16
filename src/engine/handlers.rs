@@ -7,7 +7,7 @@ use mlua::{FromLua, Function, IntoLua, Lua, LuaSerdeExt, RegistryKey, Table, Val
 
 use crate::config::package::OptionMap;
 use crate::context::CTX;
-use crate::error::{Error, IoResultExt, Result};
+use crate::error::{Error, IoResultExt, Kind, Result};
 
 /// Where handler `name` lives.
 pub fn script_path(name: &str) -> PathBuf {
@@ -36,13 +36,14 @@ impl OptionSpec {
 			default,
 			Value::String(_) | Value::Integer(_) | Value::Number(_) | Value::Boolean(_)
 		) {
-			return Err(Error::Lua(format!(
+			return Err(Kind::Lua(format!(
 				"{prefix}.default: expected a string, integer, number or boolean"
-			)));
+			))
+			.into());
 		}
 		let path = optional::<_, bool>(option, "path", &format!("{prefix}.path"))?.unwrap_or(false);
 		if path && !matches!(default, Value::String(_)) {
-			return Err(Error::Lua(format!("{prefix}.path: only string options can be paths")));
+			return Err(Kind::Lua(format!("{prefix}.path: only string options can be paths")).into());
 		}
 		let help = required::<_, String>(option, "help", &format!("{prefix}.help"))?;
 
@@ -68,11 +69,11 @@ impl OptionSpec {
 			Value::String(_) => Value::String(lua.create_string(raw)?),
 			Value::Integer(_) => Value::Integer(
 				raw.parse()
-					.map_err(|_| Error::Options(format!("option '--{}': expected integer, got '{raw}'", self.name)))?,
+					.map_err(|_| Kind::Invalid(format!("option '--{}': expected integer, got '{raw}'", self.name)))?,
 			),
 			Value::Number(_) => Value::Number(
 				raw.parse()
-					.map_err(|_| Error::Options(format!("option '--{}': expected number, got '{raw}'", self.name)))?,
+					.map_err(|_| Kind::Invalid(format!("option '--{}': expected number, got '{raw}'", self.name)))?,
 			),
 			Value::Boolean(b) => Value::Boolean(!b),
 			_ => unreachable!("default type is validated when the handler loads"),
@@ -114,7 +115,7 @@ impl HandlerDef {
 			Some(r) => r
 				.sequence_values::<String>()
 				.enumerate()
-				.map(|(i, v)| v.map_err(|e| Error::Lua(format!("requires[{}]: {e}", i + 1))))
+				.map(|(i, v)| v.map_err(|e| Kind::Lua(format!("requires[{}]: {e}", i + 1)).into()))
 				.collect::<Result<Vec<_>>>()?,
 			None => Vec::new(),
 		};
@@ -123,7 +124,7 @@ impl HandlerDef {
 			Some(options) => options
 				.pairs::<String, Table>()
 				.map(|entry| {
-					let (name, option) = entry.map_err(|e| Error::Lua(format!("options: {e}")))?;
+					let (name, option) = entry.map_err(|e| Kind::Lua(format!("options: {e}")))?;
 					OptionSpec::from_table(name, &option)
 				})
 				.collect::<Result<Vec<_>>>()?,
@@ -169,19 +170,19 @@ impl HandlerDef {
 		let mut args = args.iter();
 		while let Some(arg) = args.next() {
 			let Some(name) = arg.strip_prefix("--") else {
-				return Err(Error::Options(format!("expected '--<name>', got '{arg}'")));
+				return Err(Kind::Invalid(format!("expected '--<name>', got '{arg}'")).into());
 			};
 			let spec = self
 				.options
 				.iter()
 				.find(|o| o.name == name)
-				.ok_or_else(|| Error::Options(format!("unknown option '--{name}'")))?;
+				.ok_or_else(|| Kind::Invalid(format!("unknown option '--{name}'")))?;
 			let option = if spec.is_flag() {
 				Value::Boolean(!spec.default.as_boolean().unwrap_or_default())
 			} else {
 				let value = args
 					.next()
-					.ok_or_else(|| Error::Options(format!("option '--{name}' expects a value")))?;
+					.ok_or_else(|| Kind::Invalid(format!("option '--{name}' expects a value")))?;
 				spec.parse(lua, value)?
 			};
 			options.insert(spec.name.clone(), option);
@@ -190,10 +191,7 @@ impl HandlerDef {
 		if base.is_some()
 			&& let Some(spec) = self.options.iter().find(|s| !options.contains_key(&s.name))
 		{
-			return Err(Error::MissingOption {
-				name: spec.name.clone(),
-				flag: format!("--{}", spec.name),
-			});
+			return Err(Kind::Invalid(format!("missing option '{}' (pass --{} <value>)", spec.name, spec.name)).into());
 		}
 
 		Ok(options)
@@ -203,9 +201,9 @@ impl HandlerDef {
 fn optional<K: IntoLua, V: FromLua>(table: &Table, key: K, error_label: &str) -> Result<Option<V>> {
 	table
 		.get::<Option<V>>(key)
-		.map_err(|e| Error::Lua(format!("{error_label}: {e}")))
+		.map_err(|e| Kind::Lua(format!("{error_label}: {e}")).into())
 }
 
 fn required<K: IntoLua, V: FromLua>(table: &Table, key: K, error_label: &str) -> Result<V> {
-	optional(table, key, error_label)?.ok_or_else(|| Error::Lua(format!("{error_label}: missing")))
+	optional(table, key, error_label)?.ok_or_else(|| Kind::Lua(format!("{error_label}: missing")).into())
 }

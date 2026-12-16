@@ -20,7 +20,7 @@ use mlua::{Function, Lua, LuaSerdeExt, Table};
 
 use crate::config::package::OptionMap;
 use crate::engine::handlers::HandlerDef;
-use crate::error::{Error, IoResultExt, Result};
+use crate::error::{Error, IoResultExt, Kind, Result};
 
 /// One handler script evaluated for one package run: its Lua state, the declarations
 /// and functions it loaded, and the context those functions receive.
@@ -37,10 +37,7 @@ impl Handler {
 	/// (add). Options are resolved here, before the caller enters the scoped dir.
 	pub fn load(name: &str, id: &str, args: &[String], base: Option<&OptionMap>) -> Result<Self> {
 		let path = handlers::script_path(name);
-		let source = match fs::read_to_string(&path) {
-			Ok(source) => source,
-			Err(source) => return Err(Error::Io { path, source }),
-		};
+		let source = fs::read_to_string(&path).at(&path)?;
 
 		let runtime = Runtime::new()?;
 		let lua = &runtime.lua;
@@ -85,7 +82,7 @@ impl Handler {
 	pub fn check_requires(&self) -> Result<()> {
 		for tool in &self.def.requires {
 			if which::which(tool).is_err() {
-				return Err(Error::MissingTool(tool.clone()));
+				return Err(Error::notfound(format!("required tool '{tool}'")));
 			}
 		}
 		Ok(())
@@ -100,7 +97,7 @@ impl Handler {
 
 fn non_empty(field: &str, value: String) -> Result<String> {
 	if value.is_empty() {
-		Err(Error::Lua(format!("{field}: returned an empty string")))
+		Err(Kind::Lua(format!("{field}: returned an empty string")).into())
 	} else {
 		Ok(value)
 	}

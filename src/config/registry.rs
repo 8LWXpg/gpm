@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::store::Store;
 use crate::context::CTX;
-use crate::error::{Error, Result, ResultExt};
+use crate::error::{Error, IoResultExt, Kind, Result, ResultExt};
 
 macro_rules! store_msg {
 	($msg:ident, $name:expr, $path:expr) => {
@@ -31,22 +31,20 @@ impl Registry {
 		match fs::read_to_string(&CTX.registry) {
 			Ok(text) => toml::from_str(&text).context(|| CTX.registry.display()),
 			Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
-			Err(e) => Err(Error::Io {
-				path: CTX.registry.clone(),
-				source: e,
-			}),
+			Err(e) => Err(e).at(&CTX.registry),
 		}
 	}
 
 	pub fn save(&self) -> Result<()> {
 		let text = toml::to_string(self).context(|| CTX.registry.display())?;
-		fs::write(&CTX.registry, text).map_err(|e| match e.kind() {
-			io::ErrorKind::NotFound => Error::ParentNotFound(CTX.registry.clone()),
-			_ => Error::Io {
-				path: CTX.registry.clone(),
-				source: e,
-			},
-		})
+		match fs::write(&CTX.registry, text) {
+			Ok(()) => Ok(()),
+			Err(e) if e.kind() == io::ErrorKind::NotFound => Err(Error::notfound(format!(
+				"parent directory of '{}'",
+				CTX.registry.display()
+			))),
+			Err(e) => Err(e).at(&CTX.registry),
+		}
 	}
 
 	/// Create new store and add into registry. Error if exists.
@@ -57,7 +55,7 @@ impl Registry {
 			e.insert(store.path);
 			Ok(())
 		} else {
-			Err(Error::Exists).context(|| format!("store {name}"))
+			Err(Kind::Exists).context(|| format!("store {name}"))
 		}
 	}
 
@@ -93,8 +91,7 @@ impl Registry {
 		let path = self
 			.stores
 			.get(name)
-			.ok_or_else(|| Error::NotFound(name.to_owned()))
-			.context(|| format!("store {name}"))?
+			.ok_or_else(|| Error::notfound(format!("store '{name}'")))?
 			.as_path();
 		Store::open(name.to_owned(), path.to_owned()).context(|| format!("store {name}"))
 	}

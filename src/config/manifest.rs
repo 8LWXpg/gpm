@@ -7,7 +7,7 @@ use std::{fs, io};
 use serde::{Deserialize, Serialize};
 
 use crate::config::package::Package;
-use crate::error::{Error, Result, ResultExt};
+use crate::error::{Error, IoResultExt, Kind, Result, ResultExt};
 
 static MANIFEST_FILE: &str = "versions.toml";
 
@@ -26,7 +26,7 @@ impl Manifest {
 	/// Reject ids that cannot name a package: empty, or the manifest file itself.
 	pub fn check_id(id: &str) -> Result<()> {
 		if id.is_empty() || id == MANIFEST_FILE {
-			Err(Error::InvalidId)
+			Err(Kind::Invalid("invalid id".into()).into())
 		} else {
 			Ok(())
 		}
@@ -53,27 +53,22 @@ impl Manifest {
 	pub fn save(&self, dir: &Path) -> Result<()> {
 		let path = Self::get_path(dir);
 		let text = toml::to_string(self).context(|| path.display())?;
-		fs::write(&path, text).map_err(|e| match e.kind() {
-			io::ErrorKind::NotFound => Error::ParentNotFound(path.clone()),
-			_ => Error::Io {
-				path: path.clone(),
-				source: e,
-			},
-		})
+		match fs::write(&path, text) {
+			Ok(()) => Ok(()),
+			Err(e) if e.kind() == io::ErrorKind::NotFound => {
+				Err(Error::notfound(format!("parent directory of '{}'", path.display())))
+			}
+			Err(e) => Err(e).at(&path),
+		}
 	}
 
 	fn read(path: &Path) -> Result<Self> {
 		let text = match fs::read_to_string(path) {
 			Ok(text) => text,
 			Err(e) if e.kind() == io::ErrorKind::NotFound => {
-				return Err(Error::NotExists(path.into()));
+				return Err(Error::notfound(path.display()));
 			}
-			Err(e) => {
-				return Err(Error::Io {
-					path: path.into(),
-					source: e,
-				});
-			}
+			Err(e) => return Err(e).at(path),
 		};
 		toml::from_str(&text).context(|| path.display())
 	}

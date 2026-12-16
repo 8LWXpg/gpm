@@ -213,8 +213,8 @@ cli -> ui -> config <-> engine -> scopedir, context, error
 ## Cross-cutting rules
 
 - **No mutable global state.** Paths come from the read-only `CTX`; tests point `GPM_HOME` at a temp home.
-- **Errors.** Domain failures are variants of `Error` so tests can match on them; each layer
-  adds its own context with `.context(|| ...)`. Failure in one item of a multi-item command is
+- **Errors.** Domain failures are variants of `Kind` so tests can match on them; `Error` adds
+  context with `.context(|| ...)`. Failure in one item of a multi-item command is
   reported and the command continues, but the exit code is non-zero if anything failed.
 - **Returned path.** `Handler::install` validates the path a handler returns (relative only, no
   `..` escape) and requires it to exist, then yields an absolute `PathBuf`. API paths are simply

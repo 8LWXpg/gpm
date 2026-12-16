@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use crate::cli::args::{HandlerAddArgs, HandlerCommand, HandlerRemoveArgs};
 use crate::context::CTX;
 use crate::engine::script_path;
-use crate::error::{Error, IoResultExt, Result, ResultExt};
+use crate::error::{IoResultExt, Kind, Result, ResultExt};
 use crate::ui::{add, error, info, remove};
 
 const HANDLER: &[u8] = crate::assets::HANDLER_TEMPLATE.as_bytes();
@@ -27,7 +27,7 @@ fn handler_add(args: HandlerAddArgs) -> Result<()> {
 			Ok(())
 		}
 		Err(e) => match e.kind() {
-			ErrorKind::AlreadyExists => Err(Error::Exists).context(|| format!("handler {}", args.name)),
+			ErrorKind::AlreadyExists => Err(Kind::Exists).context(|| format!("handler {}", args.name)),
 			_ => Err(e).at(path),
 		},
 	}

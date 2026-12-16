@@ -70,14 +70,14 @@ working directory, existing) and returns it as an absolute `PathBuf`; an empty s
 | `tests/fixtures/handlers/*.lua` | Fixture handlers for tests | Real `.lua` files, not inline Rust strings, annotated with `---@type gpm.Handler`. |
 
 - Use tabs in Lua files, like the rest of the repo.
-- Lua errors (syntax, `error()`, `assert`) become a flat `Error` whose message keeps the Lua
+- Lua errors (syntax, `error()`, `assert`) become `Kind::Lua` whose message keeps the Lua
   message and its `file:line` position; do not rewrite it.
 - Add `.luarc.json` at the repo root (`runtime.version` `Lua 5.4`, `workspace.library` `["assets"]`)
   so LuaLS type-checks the template and fixtures against `meta.lua`.
 
 ## Rules
 
-- Follow the error convention in `docs/architecture.md`: flat `Error` enum, add leaf variants as
+- Follow the error convention in `docs/architecture.md`: leaf variants in `Kind`, add variants as
   needed (e.g. `Lua`, `Http`), `.context(|| ...)` for prefixes, `.at(path)` last resort.
 - No mutable global state, no printing, no `unwrap`/`expect` outside tests.
 - New dependencies allowed: `serde_json` and `mlua`'s `serialize` feature. Ask before anything else.
