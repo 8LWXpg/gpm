@@ -2,6 +2,7 @@
 //! `download` writes the body to the given name and returns it.
 
 use std::path::Path;
+use std::sync::LazyLock;
 use std::{fs, io};
 
 use mlua::{Lua, LuaSerdeExt};
@@ -37,7 +38,13 @@ pub fn register(lua: &Lua) -> mlua::Result<()> {
 	lua.globals().set("http", http)
 }
 
-fn agent(follow_redirects: bool) -> ureq::Agent {
+fn agent(follow_redirects: bool) -> &'static ureq::Agent {
+	static FOLLOW: LazyLock<ureq::Agent> = LazyLock::new(|| build_agent(true));
+	static NO_FOLLOW: LazyLock<ureq::Agent> = LazyLock::new(|| build_agent(false));
+	if follow_redirects { &FOLLOW } else { &NO_FOLLOW }
+}
+
+fn build_agent(follow_redirects: bool) -> ureq::Agent {
 	ureq::Agent::config_builder()
 		.user_agent(format!("gpm/{}", env!("CARGO_PKG_VERSION")))
 		.http_status_as_error(false)
