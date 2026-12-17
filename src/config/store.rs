@@ -1,7 +1,7 @@
 //! A store: a directory gpm manages, holding installed packages and a manifest.
 
 use std::collections::btree_map::Entry;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::{fs, io};
 
 use crate::config::manifest::Manifest;
@@ -76,6 +76,74 @@ impl Store {
 			.context(|| format!("store {}", self.name))
 	}
 
+	/// Print a message for each package.
+	pub fn list(&self) {
+		for (id, package) in self.manifest.packages.iter() {
+			pkg_msg!(info, id, &package.version);
+		}
+	}
+
+	/// Remove packages; errors are printed and skipped.
+	pub fn removes(&mut self, ids: &[String]) {
+		for id in ids {
+			if let Err(e) = self.remove(id) {
+				error!("{e}");
+			}
+		}
+	}
+
+	fn remove(&mut self, id: &str) -> Result<()> {
+		Manifest::check_id(id).context(|| format!("package {id}"))?;
+		let version = match self.manifest.packages.get(id) {
+			Some(package) => &package.version,
+			None => return Err(Error::notfound(format!("package '{id}'"))),
+		};
+		let path = self.path.join(id);
+		let result = if path.is_dir() {
+			fs::remove_dir_all(&path)
+		} else {
+			fs::remove_file(&path)
+		};
+		match result {
+			Ok(()) => {}
+			Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+			Err(e) => return Err(e).at(&path).context(|| format!("package {id}")),
+		}
+		pkg_msg!(remove, id, version);
+		self.manifest.packages.remove(id);
+		Ok(())
+	}
+
+	/// Clone packages to `dir`, or the cwd; errors are printed and skipped.
+	pub fn clones(&self, ids: &[String], dir: Option<PathBuf>) {
+		let dir = dir.unwrap_or_else(|| PathBuf::from("."));
+		for id in ids {
+			if let Err(e) = self.clone(id, &dir) {
+				error!("{e}");
+			}
+		}
+	}
+
+	fn clone(&self, id: &str, dir: &Path) -> Result<()> {
+		Manifest::check_id(id).context(|| format!("package {id}"))?;
+		let Some(package) = self.manifest.packages.get(id) else {
+			return Err(Error::notfound(format!("package '{id}'")));
+		};
+		let from = self.path.join(id);
+		let to = dir.join(id);
+		if to.exists() {
+			return Err(Kind::Exists).context(|| format!("package {id}"));
+		}
+		fs::create_dir_all(dir).at(dir).context(|| format!("package {id}"))?;
+		if from.is_dir() {
+			copy_dir_all(&from, &to).at(&to).context(|| format!("package {id}"))?;
+		} else {
+			fs::copy(&from, &to).at(&to).context(|| format!("package {id}"))?;
+		}
+		pkg_msg!(equal, id, &package.version);
+		Ok(())
+	}
+
 	/// Check for update and prints message
 	pub fn check_updates(&self) {
 		for (id, package) in self.manifest.packages.iter() {
@@ -92,31 +160,30 @@ impl Store {
 		}
 	}
 
-	/// Re-run one package; returns true if it was updated.
-	pub fn update(&mut self, id: &str, args: &[String]) -> Result<bool> {
-		let path = self.path.clone();
-		let package = self
-			.manifest
-			.packages
-			.get_mut(id)
-			.ok_or_else(|| Error::notfound(format!("package '{id}'")))?;
-		if package.update(id, &path, args).context(|| format!("package {id}"))? {
-			pkg_msg!(add, id, &package.version);
-			Ok(true)
-		} else {
-			pkg_msg!(equal, id, &package.version);
-			Ok(false)
+	fn update(&mut self, id: &str, args: &[String]) {
+		let Some(package) = self.manifest.packages.get_mut(id) else {
+			error!("{}", Error::notfound(format!("package '{id}'")));
+			return;
+		};
+		match package.update(id, &self.path, args).context(|| format!("package {id}")) {
+			Ok(true) => pkg_msg!(add, id, &package.version),
+			Ok(false) => pkg_msg!(equal, id, &package.version),
+			Err(e) => error!("{e}"),
 		}
 	}
 
-	/// Update all package, skip and print error for failed update
+	/// Update packages; errors are printed and skipped.
+	pub fn updates(&mut self, ids: &[String], args: &[String]) {
+		for id in ids {
+			self.update(id, args);
+		}
+	}
+
+	/// Update all packages via [`Store::updates`].
 	pub fn update_all(&mut self) {
-		for (id, package) in self.manifest.packages.iter_mut() {
-			match package.update(id, &self.path, &[]).context(|| format!("package {id}")) {
-				Ok(true) => pkg_msg!(add, id, &package.version),
-				Ok(false) => pkg_msg!(equal, id, &package.version),
-				Err(e) => error!("{e}"),
-			}
+		let cloned: Vec<String> = self.manifest.packages.keys().cloned().collect();
+		for id in cloned {
+			self.update(&id, &[]);
 		}
 	}
 }
@@ -124,4 +191,18 @@ impl Store {
 /// Package runs change the cwd, so store paths must be absolute.
 fn absolute(path: PathBuf) -> Result<PathBuf> {
 	std::path::absolute(&path).at(path)
+}
+
+fn copy_dir_all(src: &Path, dst: &Path) -> io::Result<()> {
+	fs::create_dir_all(dst)?;
+	for entry in fs::read_dir(src)? {
+		let entry = entry?;
+		let target = dst.join(entry.file_name());
+		if entry.file_type()?.is_dir() {
+			copy_dir_all(&entry.path(), &target)?;
+		} else {
+			fs::copy(entry.path(), target)?;
+		}
+	}
+	Ok(())
 }

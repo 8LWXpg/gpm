@@ -1,7 +1,7 @@
 //! `<store>/versions.toml`: the packages in one store.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::{fs, io};
 
 use serde::{Deserialize, Serialize};
@@ -23,9 +23,12 @@ impl Manifest {
 		dir.join(MANIFEST_FILE)
 	}
 
-	/// Reject ids that cannot name a package: empty, or the manifest file itself.
+	/// Reject ids that cannot name a package: not a single normal path component,
+	/// or the manifest file itself.
 	pub fn check_id(id: &str) -> Result<()> {
-		if id.is_empty() || id == MANIFEST_FILE {
+		let mut comps = Path::new(id).components();
+		let single = matches!((comps.next(), comps.next()), (Some(Component::Normal(_)), None));
+		if !single || id == MANIFEST_FILE {
 			Err(Kind::Invalid("invalid id".into()).into())
 		} else {
 			Ok(())

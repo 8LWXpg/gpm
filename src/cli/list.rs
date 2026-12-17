@@ -1,6 +1,9 @@
 use crate::cli::args::ListArgs;
+use crate::config::registry::Registry;
 use crate::error::Result;
 
 pub fn list(cmd: ListArgs) -> Result<()> {
-	todo!();
+	let reg = Registry::load()?;
+	reg.open(&cmd.store)?.list();
+	Ok(())
 }

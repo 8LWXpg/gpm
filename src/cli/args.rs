@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use clap::builder::styling;
 use clap::{Args, Parser, Subcommand};
 
-use crate::cli::{add, complete, handler, init, list, remove, store, update};
+use crate::cli::{add, clone, complete, handler, init, list, remove, store, update};
 use crate::error::Result;
 
 pub fn dispatch(args: App) -> Result<()> {
@@ -13,6 +13,7 @@ pub fn dispatch(args: App) -> Result<()> {
 		TopCommand::Handler(cmd) => handler::handler(cmd),
 		TopCommand::Add(cmd) => add::add(cmd),
 		TopCommand::Remove(cmd) => remove::remove(cmd),
+		TopCommand::Clone(cmd) => clone::clone(cmd),
 		TopCommand::Update(cmd) => update::update(cmd),
 		TopCommand::List(cmd) => list::list(cmd),
 		TopCommand::Complete(cmd) => complete::complete(cmd),
@@ -67,6 +68,11 @@ pub enum TopCommand {
 	#[clap(visible_alias = "r")]
 	#[command(arg_required_else_help = true)]
 	Remove(RemoveArgs),
+
+	/// Clone packages to a directory
+	#[clap(visible_alias = "c")]
+	#[command(arg_required_else_help = true)]
+	Clone(CloneArgs),
 
 	/// Check for updates, or update packages
 	#[clap(visible_alias = "u")]
@@ -177,6 +183,21 @@ pub struct RemoveArgs {
 }
 
 #[derive(Debug, Args)]
+pub struct CloneArgs {
+	/// Package ids
+	#[clap(num_args = 1..)]
+	pub ids: Vec<String>,
+
+	/// Store to clone from
+	#[clap(short, long)]
+	pub store: String,
+
+	/// Destination directory [default: current directory]
+	#[clap(short, long)]
+	pub path: Option<PathBuf>,
+}
+
+#[derive(Debug, Args)]
 pub struct UpdateArgs {
 	/// Package ids; with none and without `--all`, only check for updates
 	pub ids: Vec<String>,
@@ -196,9 +217,9 @@ pub struct UpdateArgs {
 
 #[derive(Debug, Args)]
 pub struct ListArgs {
-	/// Store to list [default: all stores]
+	/// Store to list
 	#[clap(short, long)]
-	pub store: Option<String>,
+	pub store: String,
 }
 
 #[derive(Debug, Args)]

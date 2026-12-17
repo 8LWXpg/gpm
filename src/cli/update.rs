@@ -1,7 +1,6 @@
 use crate::cli::args::UpdateArgs;
 use crate::config::registry::Registry;
-use crate::error::{Kind, Result, ResultExt};
-use crate::ui::{equal, info, success};
+use crate::error::{Kind, Result};
 
 pub fn update(cmd: UpdateArgs) -> Result<()> {
 	let reg = Registry::load()?;
@@ -17,9 +16,7 @@ pub fn update(cmd: UpdateArgs) -> Result<()> {
 		store.check_updates();
 		return Ok(());
 	} else {
-		for id in &cmd.ids {
-			store.update(id, &cmd.options)?;
-		}
+		store.updates(&cmd.ids, &cmd.options);
 	}
 	store.save()
 }
