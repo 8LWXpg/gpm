@@ -3,13 +3,14 @@
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 use std::path::PathBuf;
-use std::{fs, io};
 
 use serde::{Deserialize, Serialize};
 
 use crate::config::store::Store;
+use crate::config::{read_toml, write_toml};
 use crate::context::CTX;
-use crate::error::{Error, IoResultExt, Kind, Result, ResultExt};
+use crate::error::{Error, Kind, Result, ResultExt};
+use crate::ui::error;
 
 macro_rules! store_msg {
 	($msg:ident, $name:expr, $path:expr) => {
@@ -28,23 +29,14 @@ pub struct Registry {
 impl Registry {
 	/// Empty registry if the file does not exist.
 	pub fn load() -> Result<Self> {
-		match fs::read_to_string(&CTX.registry) {
-			Ok(text) => toml::from_str(&text).context(|| CTX.registry.display()),
-			Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
-			Err(e) => Err(e).at(&CTX.registry),
+		match read_toml(&CTX.registry) {
+			Err(e) if matches!(e.kind, Kind::NotFound) => Ok(Self::default()),
+			r => r,
 		}
 	}
 
 	pub fn save(&self) -> Result<()> {
-		let text = toml::to_string(self).context(|| CTX.registry.display())?;
-		match fs::write(&CTX.registry, text) {
-			Ok(()) => Ok(()),
-			Err(e) if e.kind() == io::ErrorKind::NotFound => Err(Error::notfound(format!(
-				"parent directory of '{}'",
-				CTX.registry.display()
-			))),
-			Err(e) => Err(e).at(&CTX.registry),
-		}
+		write_toml(&CTX.registry, self)
 	}
 
 	/// Create new store and add into registry. Error if exists.
@@ -59,25 +51,24 @@ impl Registry {
 		}
 	}
 
-	/// Remove stores in list, ignore if error.
-	pub fn remove(&mut self, names: &[String]) -> BTreeMap<String, PathBuf> {
-		names
-			.iter()
-			.filter_map(|n| self.stores.remove_entry(n))
-			.filter_map(|(n, p)| {
-				if let Err(e) = fs::remove_dir_all(&p) {
-					error!(
-						"failed to remove {} {} ({}): {e}",
-						"store".cyan(),
-						n,
-						p.display().dimmed()
-					);
-					return None;
+	/// Remove stores: delete their packages, then the directory if it is empty.
+	/// A store with a package that failed to remove stays in the registry.
+	pub fn remove(&mut self, names: &[String]) {
+		for name in names {
+			let Some(path) = self.stores.get(name) else {
+				error!("store '{name}': not found");
+				continue;
+			};
+			let result = Store::open(name.clone(), path.clone()).and_then(|mut store| store.remove_all());
+			match result {
+				Ok(true) => {
+					store_msg!(remove, name, path);
+					self.stores.remove(name);
 				}
-				store_msg!(remove, n, p);
-				Some((n, p))
-			})
-			.collect()
+				Ok(false) => error!("store {name}: failed to remove all packages"),
+				Err(e) => error!("{e}"),
+			}
+		}
 	}
 
 	pub fn list(&self) {
@@ -94,13 +85,6 @@ impl Registry {
 			.ok_or_else(|| Error::notfound(format!("store '{name}'")))?
 			.as_path();
 		Store::open(name.to_owned(), path.to_owned()).context(|| format!("store {name}"))
-	}
-
-	/// Every registered store, sorted by name.
-	pub fn open_all(&self) -> Result<Vec<Store>> {
-		self.iter()
-			.map(|(n, p)| Store::open(n.clone(), p.clone()).context(|| format!("store {n}")))
-			.collect()
 	}
 
 	/// Sorted by name.

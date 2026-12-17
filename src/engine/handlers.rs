@@ -7,7 +7,7 @@ use mlua::{FromLua, Function, IntoLua, Lua, LuaSerdeExt, RegistryKey, Table, Val
 
 use crate::config::package::OptionMap;
 use crate::context::CTX;
-use crate::error::{Error, IoResultExt, Kind, Result};
+use crate::error::{IoResultExt, Kind, Result};
 
 /// Where handler `name` lives.
 pub fn script_path(name: &str) -> PathBuf {
@@ -55,41 +55,38 @@ impl OptionSpec {
 		})
 	}
 
-	/// A flag takes no value; passing it toggles `default`.
-	pub fn is_flag(&self) -> bool {
-		matches!(self.default, Value::Boolean(_))
-	}
-
-	/// Build the Lua value for this option from a command line string.
+	/// Parses this option's value, consuming it from `args` if the option takes one.
 	///
-	/// Must run before the process switches into the package's scoped dir:
-	/// path options resolve against the cwd gpm was called from.
-	pub fn parse(&self, lua: &Lua, raw: &str) -> Result<Value> {
-		let value = match &self.default {
-			Value::String(_) => Value::String(lua.create_string(raw)?),
-			Value::Integer(_) => Value::Integer(
-				raw.parse()
-					.map_err(|_| Kind::Invalid(format!("option '--{}': expected integer, got '{raw}'", self.name)))?,
-			),
-			Value::Number(_) => Value::Number(
-				raw.parse()
-					.map_err(|_| Kind::Invalid(format!("option '--{}': expected number, got '{raw}'", self.name)))?,
-			),
-			Value::Boolean(b) => Value::Boolean(!b),
-			_ => unreachable!("default type is validated when the handler loads"),
+	/// Boolean options take no value and yield the negation of their default.
+	/// Other types consume the next argument and parse it to the default's type.
+	pub fn parse<'a>(&self, lua: &Lua, args: &mut impl Iterator<Item = &'a String>) -> Result<Value> {
+		let name = &self.name;
+		let bad =
+			|expected: &str, raw: &str| Kind::Invalid(format!("option '--{name}': expected {expected}, got '{raw}'"));
+
+		let value = if let Value::Boolean(b) = &self.default {
+			Value::Boolean(!b)
+		} else {
+			let raw = args
+				.next()
+				.ok_or_else(|| Kind::Invalid(format!("option '--{name}' expects a value")))?;
+			match &self.default {
+				Value::String(_) => Value::String(lua.create_string(raw)?),
+				Value::Integer(_) => Value::Integer(raw.parse().map_err(|_| bad("integer", raw))?),
+				Value::Number(_) => Value::Number(raw.parse().map_err(|_| bad("number", raw))?),
+				_ => unreachable!("default type is validated when the handler loads"),
+			}
 		};
 		self.finish(lua, value)
 	}
 
-	/// Resolve path options against the cwd; every other value passes through.
-	/// An empty path stays empty: handlers use it for "not given".
-	/// `std::path::absolute` is lexical: a path through a symlink is not resolved.
+	/// Resolves path options to absolute paths against the cwd; an empty path stays empty.
 	fn finish(&self, lua: &Lua, value: Value) -> Result<Value> {
 		match value {
 			Value::String(s) if self.path && !s.as_bytes().is_empty() => {
-				let raw = s.to_string_lossy();
-				let path = std::path::absolute(Path::new(&*raw)).at(&*raw)?;
-				Ok(Value::String(lua.create_string(path.to_string_lossy().as_bytes())?))
+				let raw = s.to_str()?;
+				let path = std::path::absolute(&*raw).at(&*raw)?;
+				Ok(Value::String(lua.create_string(path.as_os_str().as_encoded_bytes())?))
 			}
 			value => Ok(value),
 		}
@@ -142,11 +139,6 @@ impl HandlerDef {
 		})
 	}
 
-	/// Parse `--name value` / `--flag` against the declarations, filling defaults.
-	pub fn parse_options(&self, lua: &Lua, args: &[String]) -> Result<HashMap<String, Value>> {
-		self.resolve_options(lua, args, None)
-	}
-
 	/// Parse CLI overrides over `base`: `None` applies defaults, `Some` requires every
 	/// declared name and leaves stored values untouched.
 	pub fn resolve_options(
@@ -177,15 +169,7 @@ impl HandlerDef {
 				.iter()
 				.find(|o| o.name == name)
 				.ok_or_else(|| Kind::Invalid(format!("unknown option '--{name}'")))?;
-			let option = if spec.is_flag() {
-				Value::Boolean(!spec.default.as_boolean().unwrap_or_default())
-			} else {
-				let value = args
-					.next()
-					.ok_or_else(|| Kind::Invalid(format!("option '--{name}' expects a value")))?;
-				spec.parse(lua, value)?
-			};
-			options.insert(spec.name.clone(), option);
+			options.insert(spec.name.clone(), spec.parse(lua, &mut args)?);
 		}
 
 		if base.is_some()

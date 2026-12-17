@@ -2,12 +2,12 @@
 
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
-use std::{fs, io};
 
 use serde::{Deserialize, Serialize};
 
 use crate::config::package::Package;
-use crate::error::{Error, IoResultExt, Kind, Result, ResultExt};
+use crate::config::{read_toml, write_toml};
+use crate::error::{Kind, Result};
 
 static MANIFEST_FILE: &str = "versions.toml";
 
@@ -19,7 +19,8 @@ pub struct Manifest {
 }
 
 impl Manifest {
-	fn get_path(dir: &Path) -> PathBuf {
+	/// Path of the manifest file in `dir`.
+	pub fn path(dir: &Path) -> PathBuf {
 		dir.join(MANIFEST_FILE)
 	}
 
@@ -35,44 +36,38 @@ impl Manifest {
 		}
 	}
 
-	/// Loads dir/MANIFEST_FILE, empty if not exist.
-	pub fn load(dir: &Path) -> Result<Self> {
-		let path = Self::get_path(dir);
-		Ok(if path.exists() {
-			Self::read(&path)?
-		} else {
-			Self {
-				packages: BTreeMap::new(),
-			}
-		})
+	/// Look up a package; `NotFound` if missing. Caller adds context.
+	pub fn get(&self, id: &str) -> Result<&Package> {
+		Ok(self.packages.get(id).ok_or(Kind::NotFound)?)
+	}
+
+	/// Look up a package mutably; `NotFound` if missing. Caller adds context.
+	pub fn get_mut(&mut self, id: &str) -> Result<&mut Package> {
+		Ok(self.packages.get_mut(id).ok_or(Kind::NotFound)?)
 	}
 
 	/// Open manifest in `dir`, Error if not exist.
 	pub fn open(dir: &Path) -> Result<Self> {
-		Self::read(&Self::get_path(dir))
+		read_toml(&Self::path(dir))
 	}
 
 	/// Saves at dir/MANIFEST_FILE.
 	pub fn save(&self, dir: &Path) -> Result<()> {
-		let path = Self::get_path(dir);
-		let text = toml::to_string(self).context(|| path.display())?;
-		match fs::write(&path, text) {
-			Ok(()) => Ok(()),
-			Err(e) if e.kind() == io::ErrorKind::NotFound => {
-				Err(Error::notfound(format!("parent directory of '{}'", path.display())))
-			}
-			Err(e) => Err(e).at(&path),
-		}
+		write_toml(&Self::path(dir), self)
 	}
+}
 
-	fn read(path: &Path) -> Result<Self> {
-		let text = match fs::read_to_string(path) {
-			Ok(text) => text,
-			Err(e) if e.kind() == io::ErrorKind::NotFound => {
-				return Err(Error::notfound(path.display()));
-			}
-			Err(e) => return Err(e).at(path),
-		};
-		toml::from_str(&text).context(|| path.display())
+#[cfg(test)]
+mod tests {
+	use super::Manifest;
+	use crate::error::Kind;
+
+	#[test]
+	fn check_id_allows_only_one_normal_name() {
+		assert!(Manifest::check_id("fzf").is_ok());
+		for bad in ["", "../x", "a/b", "versions.toml"] {
+			let err = Manifest::check_id(bad).unwrap_err();
+			assert!(matches!(err.kind, Kind::Invalid(_)), "{bad}: {err:?}");
+		}
 	}
 }

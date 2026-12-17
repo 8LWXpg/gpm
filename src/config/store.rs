@@ -7,8 +7,8 @@ use std::{fs, io};
 use crate::config::manifest::Manifest;
 use crate::config::package::Package;
 use crate::context::CTX;
-use crate::error::{Error, IoResultExt, Kind, Result, ResultExt};
-use crate::ui::{add, equal, error, info, success};
+use crate::error::{IoResultExt, Kind, Result, ResultExt};
+use crate::ui::{add, equal, error, info};
 
 macro_rules! pkg_msg {
 	($msg:ident, $id:expr, $version:expr) => {{
@@ -25,48 +25,48 @@ pub struct Store {
 }
 
 impl Store {
-	/// Create the directory and an empty manifest.
-	/// Default is `<stores_dir>/<name>`.
-	pub(super) fn create(name: String, path: Option<PathBuf>) -> Result<Self> {
+	/// Create the directory if needed and an empty manifest.
+	/// Default is `<stores_dir>/<name>`. Errors if the directory is already a store.
+	pub fn create(name: String, path: Option<PathBuf>) -> Result<Self> {
 		let path = match path {
 			Some(p) => p,
 			None => CTX.stores_dir.join(&name),
 		};
-		match fs::create_dir(&path) {
-			Ok(()) => {}
-			Err(e) if e.kind() == io::ErrorKind::NotFound => {
-				return Err(Error::notfound(format!("parent directory of '{}'", path.display())))
-					.context(|| format!("store {name}"));
-			}
-			Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+		if path.exists() {
+			if !path.is_dir() || Manifest::path(&path).exists() {
 				return Err(Kind::Exists).context(|| format!("store {name}"));
 			}
-			Err(e) => return Err(e).at(&path).context(|| format!("store {name}")),
+		} else {
+			fs::create_dir_all(&path)
+				.at(&path)
+				.context(|| format!("store {name}"))?;
 		}
-		let path = absolute(path)?;
-		let manifest = Manifest::load(&path).context(|| format!("store {name}"))?;
+		let path = std::path::absolute(&path).at(path)?;
+		let manifest = Manifest::default();
 		manifest.save(&path).context(|| format!("store {name}"))?;
 		Ok(Self { name, path, manifest })
 	}
 
 	/// Open an existing store; error if its manifest is missing.
-	pub(super) fn open(name: String, path: PathBuf) -> Result<Self> {
-		let path = absolute(path)?;
+	pub fn open(name: String, path: PathBuf) -> Result<Self> {
 		let manifest = Manifest::open(&path).context(|| format!("store {name}"))?;
 		Ok(Self { name, path, manifest })
 	}
 
 	/// Add a package. Error if exists.
 	pub fn add(&mut self, id: String, handler: String, options: Vec<String>) -> Result<()> {
-		Manifest::check_id(&id).context(|| format!("package {id}"))?;
-		if let Entry::Vacant(e) = self.manifest.packages.entry(id.clone()) {
-			let package = Package::create(&id, &self.path, handler, options).context(|| format!("package {id}"))?;
-			pkg_msg!(add, id, &package.version);
-			e.insert(package);
-			Ok(())
-		} else {
-			Err(Kind::Exists).context(|| format!("package {id}"))
+		{
+			Manifest::check_id(&id)?;
+			if let Entry::Vacant(e) = self.manifest.packages.entry(id.to_owned()) {
+				let package = Package::create(&id, &self.path, handler, options)?;
+				pkg_msg!(add, &id, &package.version);
+				e.insert(package);
+				Result::Ok(())
+			} else {
+				Err(Kind::Exists.into())
+			}
 		}
+		.context(|| format!("package {id}"))
 	}
 
 	/// Write the manifest.
@@ -83,21 +83,9 @@ impl Store {
 		}
 	}
 
-	/// Remove packages; errors are printed and skipped.
-	pub fn removes(&mut self, ids: &[String]) {
-		for id in ids {
-			if let Err(e) = self.remove(id) {
-				error!("{e}");
-			}
-		}
-	}
-
 	fn remove(&mut self, id: &str) -> Result<()> {
-		Manifest::check_id(id).context(|| format!("package {id}"))?;
-		let version = match self.manifest.packages.get(id) {
-			Some(package) => &package.version,
-			None => return Err(Error::notfound(format!("package '{id}'"))),
-		};
+		Manifest::check_id(id)?;
+		let version = &self.manifest.get(id)?.version;
 		let path = self.path.join(id);
 		let result = if path.is_dir() {
 			fs::remove_dir_all(&path)
@@ -107,10 +95,62 @@ impl Store {
 		match result {
 			Ok(()) => {}
 			Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-			Err(e) => return Err(e).at(&path).context(|| format!("package {id}")),
+			Err(e) => return Err(e).at(&path),
 		}
 		pkg_msg!(remove, id, version);
 		self.manifest.packages.remove(id);
+		Ok(())
+	}
+
+	/// Remove packages; errors are printed and skipped. Returns `false` if any failed.
+	pub fn removes(&mut self, ids: &[String]) -> bool {
+		let mut ok = true;
+		for id in ids {
+			if let Err(e) = self.remove(id).context(|| format!("package {id}")) {
+				error!("{e}");
+				ok = false;
+			}
+		}
+		ok
+	}
+
+	/// Remove all packages, delete the manifest, and remove the directory if it is
+	/// then empty. If any failed, Returns `false`, keeping the failed packages.
+	pub fn remove_all(&mut self) -> Result<bool> {
+		let ids: Vec<String> = self.manifest.packages.keys().cloned().collect();
+		if !self.removes(&ids) {
+			self.save()?;
+			return Ok(false);
+		}
+		let manifest = Manifest::path(&self.path);
+		match fs::remove_file(&manifest) {
+			Ok(()) => {}
+			Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+			Err(e) => return Err(e).at(&manifest),
+		}
+		match fs::remove_dir(&self.path) {
+			Ok(()) => {}
+			Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::DirectoryNotEmpty) => {}
+			Err(e) => return Err(e).at(&self.path),
+		}
+		Ok(true)
+	}
+
+	fn clone(&self, id: &str, dir: &Path) -> Result<()> {
+		Manifest::check_id(id)?;
+		let package = self.manifest.get(id)?;
+		let from = self.path.join(id);
+		let to = dir.join(id);
+		if to.exists() {
+			return Err(Kind::Exists.into());
+		}
+		fs::create_dir_all(dir).at(dir)?;
+		if from.is_dir() {
+			copy_dir_all(&from, &to).at(&to)?;
+		} else {
+			fs::copy(&from, &to).at(&to)?;
+		}
+		pkg_msg!(equal, id, &package.version);
 		Ok(())
 	}
 
@@ -118,30 +158,10 @@ impl Store {
 	pub fn clones(&self, ids: &[String], dir: Option<PathBuf>) {
 		let dir = dir.unwrap_or_else(|| PathBuf::from("."));
 		for id in ids {
-			if let Err(e) = self.clone(id, &dir) {
+			if let Err(e) = self.clone(id, &dir).context(|| format!("package {id}")) {
 				error!("{e}");
 			}
 		}
-	}
-
-	fn clone(&self, id: &str, dir: &Path) -> Result<()> {
-		Manifest::check_id(id).context(|| format!("package {id}"))?;
-		let Some(package) = self.manifest.packages.get(id) else {
-			return Err(Error::notfound(format!("package '{id}'")));
-		};
-		let from = self.path.join(id);
-		let to = dir.join(id);
-		if to.exists() {
-			return Err(Kind::Exists).context(|| format!("package {id}"));
-		}
-		fs::create_dir_all(dir).at(dir).context(|| format!("package {id}"))?;
-		if from.is_dir() {
-			copy_dir_all(&from, &to).at(&to).context(|| format!("package {id}"))?;
-		} else {
-			fs::copy(&from, &to).at(&to).context(|| format!("package {id}"))?;
-		}
-		pkg_msg!(equal, id, &package.version);
-		Ok(())
 	}
 
 	/// Check for update and prints message
@@ -160,37 +180,30 @@ impl Store {
 		}
 	}
 
-	fn update(&mut self, id: &str, args: &[String]) {
-		let Some(package) = self.manifest.packages.get_mut(id) else {
-			error!("{}", Error::notfound(format!("package '{id}'")));
-			return;
-		};
-		match package.update(id, &self.path, args).context(|| format!("package {id}")) {
-			Ok(true) => pkg_msg!(add, id, &package.version),
-			Ok(false) => pkg_msg!(equal, id, &package.version),
-			Err(e) => error!("{e}"),
+	fn update(&mut self, id: &str, args: &[String]) -> Result<()> {
+		let package = self.manifest.get_mut(id)?;
+		if package.update(id, &self.path, args)? {
+			pkg_msg!(add, id, &package.version);
+		} else {
+			pkg_msg!(equal, id, &package.version);
 		}
+		Ok(())
 	}
 
 	/// Update packages; errors are printed and skipped.
 	pub fn updates(&mut self, ids: &[String], args: &[String]) {
 		for id in ids {
-			self.update(id, args);
+			if let Err(e) = self.update(id, args).context(|| format!("package {id}")) {
+				error!("{e}");
+			}
 		}
 	}
 
 	/// Update all packages via [`Store::updates`].
 	pub fn update_all(&mut self) {
 		let cloned: Vec<String> = self.manifest.packages.keys().cloned().collect();
-		for id in cloned {
-			self.update(&id, &[]);
-		}
+		self.updates(&cloned, &[]);
 	}
-}
-
-/// Package runs change the cwd, so store paths must be absolute.
-fn absolute(path: PathBuf) -> Result<PathBuf> {
-	std::path::absolute(&path).at(path)
 }
 
 fn copy_dir_all(src: &Path, dst: &Path) -> io::Result<()> {
@@ -205,4 +218,44 @@ fn copy_dir_all(src: &Path, dst: &Path) -> io::Result<()> {
 		}
 	}
 	Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::config::package::Package;
+	use crate::testutil::ctx;
+
+	#[test]
+	fn remove_all_keeps_directory_with_user_files() {
+		let dir = ctx().home.join("store-userfile");
+		let mut store = Store::create("userfile".into(), Some(dir.clone())).unwrap();
+		fs::write(dir.join("user.txt"), "keep").unwrap();
+
+		assert!(store.remove_all().unwrap());
+		assert!(!Manifest::path(&dir).exists());
+		assert_eq!(fs::read(dir.join("user.txt")).unwrap(), b"keep");
+	}
+
+	#[test]
+	fn remove_all_keeps_store_when_a_package_fails() {
+		let dir = ctx().home.join("store-failed");
+		let mut manifest = Manifest::default();
+		manifest.packages.insert(
+			"../bad".into(),
+			Package {
+				handler: "x".into(),
+				version: "1".into(),
+				options: Default::default(),
+			},
+		);
+		fs::create_dir_all(&dir).unwrap();
+		manifest.save(&dir).unwrap();
+
+		let mut store = Store::open("failed".into(), dir.clone()).unwrap();
+		assert!(!store.remove_all().unwrap());
+		assert!(Manifest::path(&dir).exists());
+		let saved = Manifest::open(&dir).unwrap();
+		assert!(saved.packages.contains_key("../bad"));
+	}
 }

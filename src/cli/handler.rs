@@ -1,6 +1,5 @@
 use std::fs::{self, File};
 use std::io::{ErrorKind, Write};
-use std::path::PathBuf;
 
 use crate::cli::args::{HandlerAddArgs, HandlerCommand, HandlerRemoveArgs};
 use crate::context::CTX;

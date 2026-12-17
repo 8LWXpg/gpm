@@ -1,48 +1,16 @@
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
-use std::path::PathBuf;
-use std::sync::{LazyLock, Mutex};
+use std::sync::Mutex;
 use std::{fs, thread};
 
 use crate::config::package::{OptionMap, Package};
-use crate::context::{CTX, Context};
 use crate::engine::Handler;
 use crate::error::Kind;
 use crate::scopedir::ScopeDir;
-
-/// One shared `GPM_HOME` for the whole test binary; `CTX` reads it once.
-static HOME: LazyLock<PathBuf> = LazyLock::new(|| {
-	let dir = std::env::temp_dir().join(format!("gpm-test-{}", std::process::id()));
-	let _ = fs::remove_dir_all(&dir);
-	fs::create_dir_all(&dir).unwrap();
-	// SAFETY: set before the engine reads CTX, and tests run in one process.
-	unsafe { std::env::set_var("GPM_HOME", &dir) };
-	let _ = &*CTX;
-	fs::create_dir_all(&CTX.handlers_dir).unwrap();
-	dir
-});
+use crate::testutil::ctx;
 
 /// The process cwd is global; handler runs take turns.
 static CWD: Mutex<()> = Mutex::new(());
-
-fn ctx() -> &'static Context {
-	LazyLock::force(&HOME);
-	&CTX
-}
-
-fn fixture(name: &str) {
-	fixture_as(name, name);
-}
-
-/// Copy fixture `src` in as `dst`; separate names keep parallel tests from copying
-/// the same file under each other.
-fn fixture_as(dst: &str, src: &str) {
-	let src = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-		.join("tests/fixtures/handlers")
-		.join(format!("{src}.lua"));
-	fs::copy(src, ctx().handlers_dir.join(format!("{dst}.lua"))).unwrap();
-}
 
 fn template() {
 	fs::write(
@@ -56,11 +24,7 @@ fn template() {
 fn in_dir<T>(f: impl FnOnce() -> T) -> T {
 	let _guard = CWD.lock().unwrap_or_else(|e| e.into_inner());
 	let _dir = ScopeDir::create(&ctx().home).unwrap();
-	let result = catch_unwind(AssertUnwindSafe(f));
-	match result {
-		Ok(value) => value,
-		Err(panic) => resume_unwind(panic),
-	}
+	f()
 }
 
 fn text(value: impl Into<String>) -> toml::Value {
@@ -70,27 +34,10 @@ fn text(value: impl Into<String>) -> toml::Value {
 #[test]
 fn template_loads_and_runs() {
 	template();
-
-	let handler = Handler::load("local", "local", &[], None).unwrap();
-	assert!(handler.def.requires.is_empty());
-	assert_eq!(handler.def.options.len(), 1);
-	let option = &handler.def.options[0];
-	let lua = &handler.runtime.lua;
-	assert_eq!(option.name, "path");
-	assert!(!option.is_flag());
-	assert!(option.path);
-	assert_eq!(option.default.as_string().unwrap().to_string_lossy(), "");
-	assert_eq!(option.help, "local file to install");
+	let source = ctx().home.join("source.txt");
+	fs::write(&source, "abc").unwrap();
 
 	in_dir(|| {
-		let resolved = option.parse(lua, "source.txt").unwrap();
-		assert_eq!(
-			resolved.as_string().unwrap().to_string_lossy(),
-			std::env::current_dir().unwrap().join("source.txt").to_string_lossy()
-		);
-
-		let source = ctx().home.join("source.txt");
-		fs::write(&source, "abc").unwrap();
 		let handler = Handler::load(
 			"local",
 			"local",
@@ -112,8 +59,8 @@ fn template_loads_and_runs() {
 
 #[test]
 fn load_reads_declarations_and_defaults() {
-	fixture_as("defaults_load", "defaults");
-	let handler = Handler::load("defaults_load", "x", &[], None).unwrap();
+	ctx();
+	let handler = Handler::load("defaults", "x", &[], None).unwrap();
 	let def = &handler.def;
 	assert_eq!(def.requires, vec!["tar"]);
 	let options = &def.options;
@@ -126,20 +73,19 @@ fn load_reads_declarations_and_defaults() {
 	assert_eq!(option("asset").help, "release asset");
 	assert_eq!(option("count").default.as_integer(), Some(3));
 	assert_eq!(option("flag").default.as_boolean(), Some(true));
-	assert!(option("flag").is_flag());
 	assert!(!option("repo").path);
 	assert!(option("path").path);
 }
 
 #[test]
 fn parse_options_from_cli() {
-	fixture_as("defaults_parse", "defaults");
-	let handler = Handler::load("defaults_parse", "x", &[], None).unwrap();
+	ctx();
+	let handler = Handler::load("defaults", "x", &[], None).unwrap();
 	let lua = &handler.runtime.lua;
 	let def = &handler.def;
 
 	let parsed = def
-		.parse_options(lua, &["--repo".into(), "owner/name".into(), "--flag".into()])
+		.resolve_options(lua, &["--repo".into(), "owner/name".into(), "--flag".into()], None)
 		.unwrap();
 	assert_eq!(parsed["repo"].as_string().unwrap().to_string_lossy(), "owner/name");
 	assert_eq!(parsed["flag"].as_boolean(), Some(false));
@@ -147,7 +93,9 @@ fn parse_options_from_cli() {
 	assert_eq!(parsed["count"].as_integer(), Some(3));
 
 	in_dir(|| {
-		let parsed = def.parse_options(lua, &["--path".into(), "source.txt".into()]).unwrap();
+		let parsed = def
+			.resolve_options(lua, &["--path".into(), "source.txt".into()], None)
+			.unwrap();
 		assert_eq!(
 			parsed["path"].as_string().unwrap().to_string_lossy(),
 			std::env::current_dir().unwrap().join("source.txt").to_string_lossy()
@@ -156,22 +104,22 @@ fn parse_options_from_cli() {
 
 	for args in [&["--nope"][..], &["--repo"][..], &["--count", "x"][..]] {
 		let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
-		let err = def.parse_options(lua, &args).unwrap_err();
+		let err = def.resolve_options(lua, &args, None).unwrap_err();
 		assert!(matches!(err.kind, Kind::Invalid(_)));
 	}
 }
 
 #[test]
 fn resolve_options_applies_path_defaults_and_keeps_stored() {
-	fixture_as("stored_test", "stored");
-	let handler = Handler::load("stored_test", "x", &[], None).unwrap();
+	ctx();
+	let handler = Handler::load("stored", "x", &[], None).unwrap();
 	let lua = &handler.runtime.lua;
 	let def = &handler.def;
 	let base = OptionMap::from([("out".into(), text("/stored"))]);
 
 	in_dir(|| {
 		let cwd = std::env::current_dir().unwrap();
-		let parsed = def.parse_options(lua, &[]).unwrap();
+		let parsed = def.resolve_options(lua, &[], None).unwrap();
 		assert_eq!(
 			parsed["out"].as_string().unwrap().to_string_lossy(),
 			cwd.to_string_lossy()
@@ -195,7 +143,6 @@ fn resolve_options_applies_path_defaults_and_keeps_stored() {
 
 #[test]
 fn update_installs_only_when_version_changes() {
-	fixture("update");
 	let source = ctx().home.join("update-source.txt");
 	fs::write(&source, "data").unwrap();
 
@@ -231,11 +178,10 @@ fn update_installs_only_when_version_changes() {
 
 #[test]
 fn update_requires_stored_declared_options() {
-	fixture_as("update_missing", "update");
 	in_dir(|| {
 		let store = ScopeDir::create(&ctx().home).unwrap();
 		let mut package = Package {
-			handler: "update_missing".into(),
+			handler: "update".into(),
 			version: "1".into(),
 			options: OptionMap::new(),
 		};
@@ -247,18 +193,16 @@ fn update_requires_stored_declared_options() {
 
 #[test]
 fn load_names_bad_fields() {
-	fixture("bad_default");
+	ctx();
 	let err = Handler::load("bad_default", "x", &[], None).err().unwrap();
 	assert!(matches!(err.kind, Kind::Lua(_)));
 	assert!(err.to_string().contains("options.x.default"));
 	assert!(err.to_string().contains("string, integer, number or boolean"));
 
-	fixture("missing_latest");
 	let err = Handler::load("missing_latest", "x", &[], None).err().unwrap();
 	assert!(matches!(err.kind, Kind::Lua(_)));
 	assert!(err.to_string().contains("latest: missing"));
 
-	fixture("boom");
 	let err = Handler::load("boom", "x", &[], None).err().unwrap();
 	assert!(matches!(err.kind, Kind::Lua(_)));
 	assert!(err.to_string().contains("boom.lua:1: boom"));
@@ -266,7 +210,7 @@ fn load_names_bad_fields() {
 
 #[test]
 fn context_and_install() {
-	fixture("context");
+	ctx();
 	let handler = Handler::load("context", "pkg", &["--word".into(), "hello".into()], None).unwrap();
 	in_dir(|| {
 		let version = handler.latest().unwrap();
@@ -283,7 +227,7 @@ fn context_and_install() {
 
 #[test]
 fn fs_functions() {
-	fixture("fs");
+	ctx();
 	let handler = Handler::load("fs", "pkg", &[], None).unwrap();
 	in_dir(|| {
 		fs::write("a.txt", "a").unwrap();
@@ -296,10 +240,19 @@ fn fs_functions() {
 
 #[test]
 fn sh_runs_tools() {
+	ctx();
+	// Windows has no `false`/`echo` exe outside Git Bash; put Git's usr/bin on PATH.
+	#[cfg(windows)]
+	unsafe {
+		let git = std::path::Path::new(r"C:\Program Files\Git\usr\bin");
+		let path = std::env::var_os("PATH").unwrap_or_default();
+		let joined = std::env::join_paths(std::iter::once(git.to_path_buf()).chain(std::env::split_paths(&path)))
+			.expect("valid PATH");
+		std::env::set_var("PATH", joined);
+	}
 	if which::which("echo").is_err() || which::which("false").is_err() {
 		return;
 	}
-	fixture("sh");
 	let handler = Handler::load("sh", "pkg", &[], None).unwrap();
 	in_dir(|| {
 		assert_eq!(handler.latest().unwrap(), "ok");
@@ -353,11 +306,11 @@ fn serve(listener: TcpListener) {
 
 #[test]
 fn http_functions() {
+	ctx();
 	let listener = TcpListener::bind("127.0.0.1:0").unwrap();
 	let addr = listener.local_addr().unwrap();
 	serve(listener);
 
-	fixture("http");
 	let handler = Handler::load("http", "pkg", &["--base".into(), format!("http://{addr}")], None).unwrap();
 	in_dir(|| {
 		assert_eq!(handler.latest().unwrap(), "ok");

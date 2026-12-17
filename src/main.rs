@@ -7,6 +7,8 @@ mod context;
 mod engine;
 mod error;
 mod scopedir;
+#[cfg(test)]
+mod testutil;
 mod ui;
 
 use std::process::ExitCode;

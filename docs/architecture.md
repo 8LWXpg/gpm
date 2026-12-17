@@ -129,7 +129,8 @@ return {
 ## Lifecycle
 
 **add** `gpm add <id> --handler <handler> --store <store> [handler options]`
-1. Open the store; reject an existing id, and ids that are hidden or name the manifest.
+1. Open the store; reject an existing id, ids that are not one normal path component, and
+   `versions.toml`.
 2. Load the handler, parse options against its declaration.
 3. Check `requires`.
 4. In a fresh scoped dir used as the working directory: `latest` -> `install(ctx, latest)` -> validate the path -> delete the old
@@ -145,6 +146,13 @@ return {
   is not set. Overrides are saved only when the install succeeds.
 
 **remove** `gpm remove <ids> --store <store>`: delete `<store>/<id>`, drop the manifest entry.
+
+**store add** `gpm store add <name> [-p <path>]`: create the directory if missing, or adopt an
+existing plain directory; error if the directory already holds a manifest.
+
+**store remove** `gpm store remove <names>...`: remove every package in each store, delete its
+manifest, then remove the directory only if it is empty. A package that fails to remove keeps the
+store and its registry entry.
 
 ## On-disk layout
 
@@ -173,7 +181,7 @@ asset = "linux_amd64.tar.gz"
 ```
 
 The scoped dir lives inside the store so the final rename never crosses volumes.
-Ids may not start with `.` or equal `versions.toml`.
+Ids must be a single normal path component and may not equal `versions.toml`.
 
 ## Code structure
 

@@ -55,19 +55,3 @@ macro_rules! remove {
     ($($arg:tt)*) => { $crate::ui::print_message!("-", bright_red, $($arg)*) };
 }
 pub(crate) use remove;
-
-/// Prompt the user for a yes/no response.
-///
-/// # Arguments
-/// `message` - The prompt to display, appended with " [y/N]: "
-pub fn prompt(message: &str) -> bool {
-	let mut input = String::new();
-	print!("{message} [y/N]: ");
-	io::stdout().flush().unwrap(); // Make sure the prompt is immediately displayed
-	io::stdin().read_line(&mut input).unwrap();
-	match input.trim().to_lowercase().as_str() {
-		"y" => true,
-		"n" => false,
-		_ => false,
-	}
-}

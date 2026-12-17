@@ -18,6 +18,9 @@ return {
 		local file = http.download(base .. "/download", "file.bin")
 		assert(file == "file.bin")
 		assert(fs.exists(file))
+
+		assert(not pcall(http.get_text, base .. "/missing"), "404 should raise")
+		assert(not pcall(http.download, base .. "/missing", "missing.bin"), "404 should raise")
 		return "ok"
 	end,
 	install = function(_, version)

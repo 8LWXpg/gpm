@@ -19,7 +19,7 @@ fn store_add(args: StoreAddArgs) -> Result<()> {
 
 fn store_remove(args: StoreRemoveArgs) -> Result<()> {
 	let mut reg = Registry::load()?;
-	let _ = reg.remove(&args.names);
+	reg.remove(&args.names);
 	reg.save()?;
 	Ok(())
 }
