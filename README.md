@@ -1,4 +1,4 @@
-# GPM
+# gpm
 
 So you want to make your own package manager?
 
@@ -6,37 +6,28 @@ For something that feels like overkill to create standalone package manager, but
 
 ## Introduction
 
-`gpm` is a lightweight command runner and configuration manager that centralizes the information required to execute scripts across custom-defined package handlers. It simplifies managing reusable scripts, stores, and execution environments in a structured and extensible way.
+`gpm` is a lightweight package manager. It keeps files and folders up to date through Lua package handlers.
 
-By default, `gpm` organizes your environment with the following directory layout:
+By default, `gpm` uses this layout:
 
 ```
-.gpm
-├── config.toml     - Stores global store configuration
-├── handlers.toml   - Defines available package handlers and their shell arguments
-├── stores          - Managed stores and package data
-│   └── dir
-│       ├── .editorconfig
-│       ├── FUNDING.yml
-│       ├── LICENSE
-│       ├── Localizing.md
-│       ├── template.typ
-│       ├── version.toml    - Contains metadata and script arguments
-│       └── ISSUE_TEMPLATE
-└── scripts         - Script for all handlers defined in handlers.toml
-    ├── dir.ps1
-    ├── exe.ps1
-    ├── file.ps1
-    ├── README.md
-    ├── zip_exe.ps1
-    └── lib
-        └── gh_dl.ps1
+~/.gpm
+├── config.toml     - Registry of stores
+├── handlers        - Lua handlers, one file per handler
+├── lib             - Editor definitions for handlers
+└── stores          - Default location of new stores
+    └── <store>
+        ├── versions.toml  - Installed packages and their options
+        └── <id>           - Installed package file or folder
 ```
+
+Set `GPM_HOME` to use another home directory.
 
 ### Core Concept
 
-- Store - A folder that stores packages
-- Handler - Defines how the package is handled by the script with the same name.
+- Store - A directory that holds packages and a `versions.toml` manifest.
+- Handler - A Lua script that knows how to check and install one kind of package.
+- Package - One installed file or folder in a store. Its name is its id.
 
 ## Installation
 
@@ -44,13 +35,13 @@ By default, `gpm` organizes your environment with the following directory layout
 
 Download from [latest release](https://github.com/8LWXpg/gpm/releases/latest)
 
-### Install with `cargo-binstall`
+### Install With `cargo-binstall`
 
 ```shell
 cargo binstall --git https://github.com/8LWXpg/gpm gpm
 ```
 
-### Compile from source
+### Compile from Source
 
 ```shell
 cargo install --git https://github.com/8LWXpg/gpm.git
@@ -58,70 +49,63 @@ cargo install --git https://github.com/8LWXpg/gpm.git
 
 ## Quick Start
 
-### Initialize the package manager
+### Initialize the Package Manager
 
 ```shell
 gpm init
 ```
 
-### Add a new package handler
+### Add a Store
 
 ```shell
-gpm handler add <NAME> <EXT> <SHELL>
+gpm store add <NAME>
 ```
 
-Change your shell config at `~/.gpm/handlers.toml`.
+The default path is `~/.gpm/stores/<NAME>`.
+Use `-p <PATH>` for another directory.
+See [store](./docs/store.md) for details.
 
-> [!NOTE]
-> `EXT` is the file extension of the script file.
-
-### Edit the script
-
-Script file is created at `~/.gpm/scripts/<NAME>.<EXT>`, see [here](./docs/handler.md) for more information.
-
-### Add a new store
+### Add a Package Handler
 
 ```shell
-gpm add <NAME> 
+gpm handler add <NAME>
 ```
 
-For more information see [here](./docs/store.md).
+This creates `~/.gpm/handlers/<NAME>.lua` from the template.
+See [handler](./docs/handler.md) for the handler API.
 
-### Add a package to the store
+### Add a Package
 
 ```shell
-gpm store <NAME> add <NAME> <HANDLER> [ARGS]...
+gpm add <ID> -H <HANDLER> -s <STORE> -- [OPTIONS]...
 ```
 
-> [!IMPORTANT]
-> Package name must be the same as resulted package file/folder name in order to work properly.
+Handler options are passed after `--` as `--<name> <value>`.
+A boolean option is a flag and takes no value.
 
-### Make an alias for the store
+### Manage Packages
 
 ```shell
-alias <NAME>='gpm store <NAME>'
+gpm list -s <STORE>
+gpm update -s <STORE>
+gpm update -s <STORE> --all
+gpm remove <ID> -s <STORE>
+gpm clone <ID> -s <STORE> -p <DIR>
 ```
 
 ## Features
 
-### Download third party cargo subcommand instead of compile locally
+### Download a Third-Party Cargo Subcommand Instead of Building It
 
-1. Add a new store `gpm add cargo --path ~/.cargo/bin`
-2. Download the subcommand `gpm store cargo add <NAME> <HANDLER> [ARGS]...`
-
-### Port packages
-
-1. Remove Tag field under `<store>/version.toml` with `gpm store <store> remove-tag`
-2. Add a new store.
-3. Copy the `<store>/version.toml` to the new store.
-4. Update all packages with `gpm store <store> update -a`
+1. Add Cargo's bin directory as a store: `gpm store add cargo -p ~/.cargo/bin`
+2. Add the subcommand: `gpm add <NAME> -H <HANDLER> -s cargo -- [OPTIONS]...`
 
 ## Documentation
 
 - [Commands](./docs/commands.md)
 - [Store](./docs/store.md)
 - [Handler](./docs/handler.md)
-- [Script Example](./docs/script.md)
+- [Architecture](./docs/architecture.md)
 
 ## Windows
 

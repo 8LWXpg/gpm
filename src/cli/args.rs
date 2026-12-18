@@ -96,7 +96,7 @@ pub enum StoreCommand {
 	#[command(arg_required_else_help = true)]
 	Add(StoreAddArgs),
 
-	/// Remove stores and delete their directories
+	/// Remove stores and their packages
 	#[clap(visible_alias = "r")]
 	#[command(arg_required_else_help = true)]
 	Remove(StoreRemoveArgs),
@@ -142,7 +142,7 @@ pub enum HandlerCommand {
 
 #[derive(Debug, Args)]
 pub struct HandlerAddArgs {
-	/// Handler name; creates <home>/scripts/<NAME>.lua
+	/// Handler name; creates <home>/handlers/<NAME>.lua
 	pub name: String,
 }
 
@@ -166,8 +166,8 @@ pub struct AddArgs {
 	#[clap(short, long)]
 	pub store: String,
 
-	/// Handler-specific options, parsed against the options the handler declares
-	#[clap(trailing_var_arg = true, allow_hyphen_values = true)]
+	/// Handler-specific options after `--`
+	#[clap(last = true, allow_hyphen_values = true)]
 	pub options: Vec<String>,
 }
 

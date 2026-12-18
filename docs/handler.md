@@ -2,73 +2,128 @@
 
 Manage package handlers.
 
-## What is a package handler?
+## What Is a Package Handler?
 
-A package handler decides how `gpm` install and update packages.
+A package handler is a Lua 5.4 script.
+It knows how to resolve, download, and unpack one kind of package.
 
-For example, a configuration file for a package handler could look like this:
+Handlers live at `~/.gpm/handlers/<NAME>.lua`.
 
-```toml
-[shell]
-pwsh = ["-nop"]  # default arg for shell
+Run `gpm handler add <NAME>` to create one from the template.
 
-[handlers.gh]
-ext = "ps1"      # file extension for script file
-shell = "pwsh"   # shell to use
+Handlers are trusted code. There is no sandbox.
+
+## Handler Contract
+
+A handler returns a table:
+
+```lua
+---@type gpm.Handler
+return {
+	requires = { "tar" },
+	options = {
+		repo = { "", help = "owner/name" },
+		asset = { "", help = "release asset" },
+	},
+	latest = function(ctx)
+		return http.get_json("https://api.github.com/repos/" .. ctx.options.repo .. "/releases/latest").tag_name
+	end,
+	install = function(ctx, version)
+		local url = ("https://github.com/%s/releases/download/%s/%s"):format(ctx.options.repo, version, ctx.options.asset)
+		local file = http.download(url, ctx.options.asset)
+		sh.tar("-xf", file)
+		return fs.find("**/" .. ctx.name)
+	end,
+}
 ```
 
-This executes `pwsh -nop gh.ps1 [ARGS]...` when executing `gpm store <NAME> add <PACKAGE> gh [ARGS]...`.
+- `requires`: optional list of external tools that checked for existence before each run.
+- `options`: optional table of command-line options.
+- `latest(ctx)`: return the newest version string.
+- `install(ctx, version)`: return one relative path to a file or folder.
 
-## Writing a script for a package handler
+Fields on `ctx`:
 
-As mentioned above, a package handler is a script file that is executed by `gpm`.
+- `ctx.name`: package id.
+- `ctx.options`: option values by name, with defaults applied.
+- `ctx.platform.os`: `linux`, `windows`, or `macos`.
+- `ctx.platform.arch`: e.g. `x86_64`, `aarch64`.
 
-Here is how a command executed by `gpm`:
+The host compares `latest` with the installed version by plain inequality.
+Versions are opaque strings.
 
-```shell
-<SHELL> [SHELL_ARGS]... <HANDLER> "-n" <NAME> ["-d" <CWD>] ["-t" <TAG>] [ARGS]...
-```
+### Working Directory
 
-It should look like this in practice:
+- `latest` and `install` for one package run in the same temporary directory.
+- That directory is the working directory.
+- Relative paths and `sh` refer to it.
+- `install` always runs after `latest`.
+- `install` can use files `latest` left behind.
+- `install` returns one relative path.
+- The host checks the path stays inside the working directory.
+- The host renames the result to `<store>/<id>`.
+- Handlers never touch the store, the manifest, or the registry.
+- The script is loaded for each package run. Top-level code runs on load.
 
-```shell
-cd "/home/user/.gpm/stores/exe" && "pwsh" "-nop" "/home/user/.gpm/scripts/zip_exe.ps1" "-n" "fzf" "-t" "0.55.0" "junegunn/fzf" "linux_amd64"
-```
+### Options
 
-Hence the script must be able to process these arguments
+Each option is `name = { default, path?, help }`.
 
-```
--n <NAME>
-[-d <CWD>]
-[-t <TAG>]
-[ARGS]...
-```
+- The type of `default` is the option type: string, integer, number, or boolean.
+- A boolean option is a flag. It takes no value on the command line.
+- Passing a boolean flag toggles its default.
+- `path = true` resolves a string value against the caller's cwd.
+- `path` is for string options only.
+- `help` is the option help text.
+- On the command line, pass `--<name> <value>`.
+- For `gpm add` and `gpm update`, pass handler options after `--`.
+- Options not passed keep their defaults.
+- `ctx.options` always has every declared name.
+- Stored options are plain TOML values in `versions.toml`.
 
-With the following rules:
+## Host API
 
-- The script must able to process arguments described below:
-  - `-n <PACKAGE>`: The name of the package.
-  - `[-d <CWD>]`: If `--cwd` is passed, the current working directory will be passed to the script.
-  - `[-t <TAG>]`: If the script returns a string in `stdout`, it will be saved and passed to the script on the next run.
-  - `[ARGS]...`: Additional positional arguments passed when adding the package
-- The script must return a tag or an empty string (nothing) in `stdout`.
-- The resulted file/folder must be the same name as the package name. For example, if the package name is `test`, the resulted file/folder must be `test` at store root.
+### `http`
 
-### Example
+- `http.get_json(url)`: parse the response body as JSON. Non-2xx raises.
+- `http.get_text(url)`: return the response body as text. Non-2xx raises.
+- `http.redirect(url)`: return the first `Location` header, or nil. Does not follow.
+- `http.download(url, name)`: write the response body to `name` and return `name`.
 
-Check [script.md](./script.md)
+### `fs`
+
+- `fs.find(glob)`: return the first match under the working directory, sorted. Raises if none.
+- `fs.exists(path)`: return true if the path exists.
+- `fs.sha256(path)`: return the lowercase hex SHA-256.
+- `fs.copy(src, dst?)`: copy a file or directory. `dst` defaults to `./<src file name>`. Return `dst`.
+
+### `sh`
+
+- `sh.<tool>(args...)`: run `<tool>` directly, without a shell, in the working directory.
+- All arguments are strings.
+- A non-zero exit code raises.
+- Use `requires` to list external tools.
+
+## Editor Support
+
+`gpm init` writes:
+
+- `~/.gpm/lib/meta.lua`: LuaLS annotations for the host API and handler contract.
+- `~/.gpm/.luarc.json`: LuaLS settings for `~/.gpm`.
+
+The definitions are also in [meta.lua](../assets/meta.lua).
+
+See [architecture](./architecture.md) for host internals.
 
 ## Commands
 
 ```
-Manage package handlers
-
 Usage: gpm handler <COMMAND>
 
 Commands:
-  add     Add a new package handler [aliases: a]
-  remove  Remove package handlers [aliases: r]
-  list    List all package handlers [aliases: l]
+  add     Create a handler from the template [alias: a]
+  remove  Remove handlers and delete their scripts [alias: r]
+  list    List all handlers [alias: l]
   help    Print this message or the help of the given subcommand(s)
 
 Options:
@@ -77,15 +132,14 @@ Options:
 
 ### `add`
 
-Add a new package handler.
+Create `~/.gpm/handlers/<NAME>.lua` from the template.
+Error if the handler already exists.
 
 ```
-Usage: gpm handler add <NAME> <EXT> <SHELL>
+Usage: gpm handler add <NAME>
 
 Arguments:
-  <NAME>  Package handler
-  <EXT>   Script file extension
-  <SHELL>  Shell to use
+  <NAME>  Handler name; creates <home>/handlers/<NAME>.lua
 
 Options:
   -h, --help  Print help
@@ -93,13 +147,14 @@ Options:
 
 ### `remove`
 
-Remove package handlers, space separated.
+Remove handler scripts, space separated.
+Missing handlers report an error.
 
 ```
-Usage: gpm handler remove [NAME]...
+Usage: gpm handler remove [NAMES]...
 
 Arguments:
-  [NAME]...  Handler name
+  [NAMES]...  Handler names
 
 Options:
   -h, --help  Print help
@@ -107,4 +162,11 @@ Options:
 
 ### `list`
 
-List all package handlers.
+List all handlers in `~/.gpm/handlers/`.
+
+```
+Usage: gpm handler list
+
+Options:
+  -h, --help  Print help
+```

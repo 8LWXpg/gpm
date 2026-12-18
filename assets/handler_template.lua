@@ -1,23 +1,38 @@
 ---@type gpm.Handler
 return {
-	-- External tools runs through `sh`. The host checks they are on PATH first.
+	-- External CLI tools checked by the host before running `latest` and `install`.
+	-- `sh.<tool>` still works if omitted, but declaring tools here fails fast
+	-- with a clearer error than failing mid-run.
 	requires = {},
 
+	-- Handler options passed after `--` (for example, `--path <file_or_dir>`).
 	options = {
-		-- The first element is the default; `path` resolves it against the caller's cwd.
+		-- Index 1 is the default value; `path = true` resolves string values
+		-- against the caller's working directory.
 		path = { "", path = true, help = "local file to install" },
 	},
 
-	-- Use short content hash to track difference.
-	-- The host compares it with the installed version by plain inequality.
+	-- Checks whether an update is available; ALWAYS runs before `install`.
+	-- Executes in a per-package temporary directory shared with `install` and
+	-- deleted after the run.
 	latest = function(ctx)
-		return fs.sha256(ctx.options.path):sub(1, 12)
+		local path = ctx.options.path ---@type string
+		-- Validate CLI options explicitly before using them.
+		if path == "" then
+			error("missing --path")
+		end
+		-- Return a short content digest; the host detects updates via plain
+		-- inequality against the previously installed version.
+		return fs.sha256(path):sub(1, 12)
 	end,
 
-	-- Runs in the same temp directory as `latest`. Return ONE relative path (file or folder);
-	-- fs.copy puts the file there under its own name and returns that path.
-	-- The host validates it and renames it to <store>/<ctx.name>.
+	-- Runs in the same temporary directory as `latest`. Return ONE path (file or
+	-- directory) relative to that directory; the host validates it and moves it
+	-- to `<store>/<ctx.name>`.
 	install = function(ctx, version)
+		---@cast ctx.options.path string
+		-- `latest` already validated `ctx.options.path`.
+		-- `fs.copy` copies the target into the temporary working directory.
 		local copied = fs.copy(ctx.options.path)
 		assert(fs.sha256(copied):sub(1, 12) == version, "source changed during install")
 		return copied

@@ -4,8 +4,12 @@
 
 ### Changed
 
-- Optimized for binary size.
-- Updated to Rust 1.88, edition 2024
+- Handlers are Lua scripts in `~/.gpm/handlers/`. The old shell handler format and `generate` command are removed.
+- `gpm store add` adopts an existing plain directory.
+- `gpm store remove` removes packages, deletes `versions.toml`, and removes the directory only if empty.
+- `gpm store remove` reports unknown store names.
+- `gpm add` accepts handler options only after `--` (**Breaking Change**).
+- Rewrote docs for Lua handlers and the current CLI.
 
 ## [0.6.1]
 

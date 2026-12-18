@@ -1,22 +1,41 @@
 # `store`
 
-Manage packages in a store.
+Manage stores.
+
+A store is a directory managed by `gpm`.
+It holds installed packages and a `versions.toml` manifest.
+
+The registry at `~/.gpm/config.toml` maps store names to directories.
+Set `GPM_HOME` to use another home directory.
+
+## Layout
+
+```
+~/.gpm/
+├── config.toml
+└── stores/
+    └── tools/
+        ├── versions.toml
+        ├── fzf
+        └── mytool/
+```
+
+```toml
+# ~/.gpm/config.toml
+[stores]
+tools = "/home/user/.gpm/stores/tools"
+```
 
 ## Commands
 
 ```
-Usage: gpm store <NAME> <COMMAND>
+Usage: gpm store <COMMAND>
 
 Commands:
-  add     Add a package to the store [aliases: a]
-  remove  Remove packages in the store [aliases: r]
-  update  Update packages in the store [aliases: u]
-  clone   Clone packages in the store to the current directory [aliases: c]
-  list    List all packages in the store [aliases: l]
+  add     Create a store [alias: a]
+  remove  Remove stores and their packages [alias: r]
+  list    List all stores [alias: l]
   help    Print this message or the help of the given subcommand(s)
-
-Arguments:
-  <NAME>  Store name
 
 Options:
   -h, --help  Print help
@@ -24,79 +43,75 @@ Options:
 
 ### `add`
 
-Add a package to the store, doc for handlers [here](./handler.md).
+Create a store and add it to the registry.
 
 ```
-Usage: gpm store <NAME> add <NAME> <HANDLER> [ARGS]...
+Usage: gpm store add [OPTIONS] <NAME>
 
 Arguments:
-  <NAME>       Package name
-  <HANDLER>    Package handler
-  [ARGS]...    Args get passed to the script
+  <NAME>  Store name
 
 Options:
-  -c, --cwd   If we passing cwd to the script
-  -h, --help  Print help
+  -p, --path <PATH>  Store directory [default: <home>/stores/<NAME>]
+  -h, --help         Print help
 ```
 
-> [!IMPORTANT]
-> Package name must be the same as file/folder name in order to work properly.
+- Default path is `~/.gpm/stores/<NAME>`.
+- Use `-p <PATH>` to specify directory path.
+- An existing plain directory is adopted.
+- Error if the name is already registered.
+- Error if the directory already has a `versions.toml`.
 
 ### `remove`
 
-Remove packages in the store, space separated.
+Remove stores, space separated.
 
 ```
-Usage: gpm store <NAME> remove [NAME]...
+Usage: gpm store remove [NAMES]...
 
 Arguments:
-  [NAME]...  The name of the package
-
-Options:
-  -r, --registry  Remove registry only
-  -h, --help  Print help
-```
-
-### `remove-tag`
-
-Remove tag field for all packages in the store
-
-```
-Usage: gpm store <NAME> remove-tag
+  [NAMES]...  Store names
 
 Options:
   -h, --help  Print help
 ```
 
-### `update`
-
-Update packages in the store, space separated.
-
-```
-Usage: gpm store <NAME> update [OPTIONS] [NAME]...
-
-Arguments:
-  [NAME]...  Package name
-
-Options:
-  -a, --all   Update all
-  -h, --help  Print help
-```
-
-### `clone`
-
-Clone packages in the store to the current directory, space separated.
-
-```
-Usage: gpm store <NAME> clone [NAME]...
-
-Arguments:
-  [NAME]...  Package name
-
-Options:
-  -h, --help  Print help
-```
+- Remove every package in the store.
+- Delete `versions.toml`.
+- Remove the directory only if it is empty.
+- If a package fails to remove, keep the store and its registry entry.
+- Report unknown store names.
 
 ### `list`
 
-List all packages in the store.
+List all stores, sorted by name.
+
+```
+Usage: gpm store list
+
+Options:
+  -h, --help  Print help
+```
+
+## `versions.toml`
+
+The manifest records each package by id:
+
+```toml
+[packages.fzf]
+handler = "gh_tar"
+version = "0.55.0"
+
+[packages.fzf.options]
+repo = "junegunn/fzf"
+asset = "linux_amd64.tar.gz"
+```
+
+## Package Ids
+
+- A package id must be a single normal path component.
+- It must not be `versions.toml`.
+- The installed file or folder is `<store>/<id>`.
+
+Package commands are top-level commands.
+See [commands](./commands.md) for `add`, `remove`, `clone`, `update`, and `list`.
