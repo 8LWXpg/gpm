@@ -4,7 +4,7 @@ Manage package handlers.
 
 ## What Is a Package Handler?
 
-A package handler is a Lua 5.4 script.
+A package handler is a Lua 5.5 script.
 It knows how to resolve, download, and unpack one kind of package.
 
 Handlers live at `~/.gpm/handlers/<NAME>.lua`.

@@ -28,7 +28,6 @@ fn find(pattern: &str) -> mlua::Result<String> {
 		.map_err(|e| mlua::Error::runtime(format!("fs.find: {pattern}: {e}")))?
 		.filter_map(std::result::Result::ok)
 		.collect::<Vec<_>>();
-	paths.sort();
 	let found = paths
 		.first()
 		.ok_or_else(|| mlua::Error::runtime(format!("fs.find: no match for '{pattern}'")))?;

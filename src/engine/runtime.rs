@@ -10,7 +10,7 @@ pub struct Runtime {
 }
 
 impl Runtime {
-	/// Lua 5.4 state with the host API available.
+	/// Lua 5.5 state with the host API available.
 	pub fn new() -> Result<Self> {
 		let lua = Lua::new();
 		api::register(&lua)?;

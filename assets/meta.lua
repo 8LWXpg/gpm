@@ -48,7 +48,7 @@
 ---@field download fun(url: string, name: string): string Writes the response body to `name` in the working directory and returns `name`.
 
 ---@class gpm.Fs
----@field find fun(glob: string): string Returns the first sorted match under the working directory; raises if none match.
+---@field find fun(glob: string): string Returns the first match in alphabatical order under the working directory; raises if none match.
 ---@field exists fun(path: string): boolean Returns whether `path` exists.
 ---@field sha256 fun(path: string): string Returns the lowercase hex SHA-256 digest of `path`.
 ---@field copy fun(src: string, dst?: string): string Copies a file or directory; `dst` defaults to `./<basename(src)>` and is returned.

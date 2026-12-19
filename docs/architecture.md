@@ -124,7 +124,7 @@ return {
   the host switches into the scoped dir. Options not passed on the command line keep their
   defaults, so `ctx.options` always has every declared name. The parsed values are stored in the
   manifest as plain TOML values.
-- Runtime is Lua 5.4. Handlers are trusted code; there is no sandbox.
+- Runtime is Lua 5.5. Handlers are trusted code; there is no sandbox.
 
 ## Lifecycle
 
