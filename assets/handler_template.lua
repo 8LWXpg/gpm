@@ -1,7 +1,7 @@
 ---@type gpm.Handler
 return {
 	-- External CLI tools checked by the host before running `latest` and `install`.
-	-- `sh.<tool>` still works if omitted, but declaring tools here fails fast
+	-- `gpm.sh.<tool>` still works if omitted, but declaring tools here fails fast
 	-- with a clearer error than failing mid-run.
 	requires = {},
 
@@ -23,7 +23,7 @@ return {
 		end
 		-- Return a short content digest; the host detects updates via plain
 		-- inequality against the previously installed version.
-		return fs.sha256(path):sub(1, 12)
+		return gpm.fs.sha256(path):sub(1, 12)
 	end,
 
 	-- Runs in the same temporary directory as `latest`. Return ONE path (file or
@@ -32,9 +32,9 @@ return {
 	install = function(ctx, version)
 		---@cast ctx.options.path string
 		-- `latest` already validated `ctx.options.path`.
-		-- `fs.copy` copies the target into the temporary working directory.
-		local copied = fs.copy(ctx.options.path)
-		assert(fs.sha256(copied):sub(1, 12) == version, "source changed during install")
+		-- `gpm.fs.copy` copies the target into the temporary working directory.
+		local copied = gpm.fs.copy(ctx.options.path)
+		assert(gpm.fs.sha256(copied):sub(1, 12) == version, "source changed during install")
 		return copied
 	end,
 }

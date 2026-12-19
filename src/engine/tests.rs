@@ -1,16 +1,10 @@
-use std::io::{Read, Write};
-use std::net::TcpListener;
-use std::sync::Mutex;
-use std::{fs, thread};
+use std::fs;
 
 use crate::config::package::{OptionMap, Package};
 use crate::engine::Handler;
 use crate::error::Kind;
 use crate::scopedir::ScopeDir;
-use crate::testutil::ctx;
-
-/// The process cwd is global; handler runs take turns.
-static CWD: Mutex<()> = Mutex::new(());
+use crate::testutil::{ctx, in_dir};
 
 fn template() {
 	fs::write(
@@ -18,13 +12,6 @@ fn template() {
 		include_str!("../../assets/handler_template.lua"),
 	)
 	.unwrap();
-}
-
-/// Run `f` in a fresh scoped dir; the scope restores the cwd when dropped.
-fn in_dir<T>(f: impl FnOnce() -> T) -> T {
-	let _guard = CWD.lock().unwrap_or_else(|e| e.into_inner());
-	let _dir = ScopeDir::create(&ctx().home).unwrap();
-	f()
 }
 
 fn text(value: impl Into<String>) -> toml::Value {
@@ -226,40 +213,6 @@ fn context_and_install() {
 }
 
 #[test]
-fn fs_functions() {
-	ctx();
-	let handler = Handler::load("fs", "pkg", &[], None).unwrap();
-	in_dir(|| {
-		fs::write("a.txt", "a").unwrap();
-		fs::write("abc.txt", "abc").unwrap();
-		fs::create_dir("dir").unwrap();
-		fs::write("dir/x.txt", "x").unwrap();
-		assert_eq!(handler.latest().unwrap(), "ok");
-	});
-}
-
-#[test]
-fn sh_runs_tools() {
-	ctx();
-	// Windows has no `false`/`echo` exe outside Git Bash; put Git's usr/bin on PATH.
-	#[cfg(windows)]
-	unsafe {
-		let git = std::path::Path::new(r"C:\Program Files\Git\usr\bin");
-		let path = std::env::var_os("PATH").unwrap_or_default();
-		let joined = std::env::join_paths(std::iter::once(git.to_path_buf()).chain(std::env::split_paths(&path)))
-			.expect("valid PATH");
-		std::env::set_var("PATH", joined);
-	}
-	if which::which("echo").is_err() || which::which("false").is_err() {
-		return;
-	}
-	let handler = Handler::load("sh", "pkg", &[], None).unwrap();
-	in_dir(|| {
-		assert_eq!(handler.latest().unwrap(), "ok");
-	});
-}
-
-#[test]
 fn confine_rejects_paths_outside_the_dir() {
 	in_dir(|| {
 		let dir = std::env::current_dir().unwrap();
@@ -268,51 +221,5 @@ fn confine_rejects_paths_outside_the_dir() {
 		assert!(super::confine("../a").is_err());
 		assert!(super::confine(&dir.join("a").to_string_lossy()).is_err());
 		assert!(super::confine("missing").is_err());
-	});
-}
-
-fn serve(listener: TcpListener) {
-	thread::spawn(move || {
-		for _ in 0..16 {
-			let Ok((mut stream, _)) = listener.accept() else {
-				return;
-			};
-			let mut buffer = [0; 4096];
-			let Ok(n) = stream.read(&mut buffer) else {
-				continue;
-			};
-			let request = String::from_utf8_lossy(&buffer[..n]);
-			let path = request.split_whitespace().nth(1).unwrap_or("/");
-			let (status, body, content_type, location) = match path {
-				"/text" => (200, "hello", "text/plain", None),
-				"/json" => (200, r#"{"name":"gpm","missing":null}"#, "application/json", None),
-				"/redirect" => (302, "", "text/plain", Some("/next")),
-				"/download" => (200, "bytes", "application/octet-stream", None),
-				_ => (404, "", "text/plain", None),
-			};
-			let mut response = format!(
-				"HTTP/1.1 {status} OK\r\nContent-Length: {}\r\nContent-Type: {content_type}\r\nConnection: close\r\n",
-				body.len()
-			);
-			if let Some(location) = location {
-				response.push_str(&format!("Location: {location}\r\n"));
-			}
-			response.push_str("\r\n");
-			response.push_str(body);
-			let _ = stream.write_all(response.as_bytes());
-		}
-	});
-}
-
-#[test]
-fn http_functions() {
-	ctx();
-	let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-	let addr = listener.local_addr().unwrap();
-	serve(listener);
-
-	let handler = Handler::load("http", "pkg", &["--base".into(), format!("http://{addr}")], None).unwrap();
-	in_dir(|| {
-		assert_eq!(handler.latest().unwrap(), "ok");
 	});
 }

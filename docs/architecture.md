@@ -79,7 +79,7 @@ The host does everything else.
 | `install(ctx, version)`: work in the current directory, return one relative path | Create the scoped dir, make it the working directory, delete it afterward; validate the returned path; replace `<store>/<id>`; write the manifest |
 | Declare `options` it needs | Parse options from the command line; complete them in the shell |
 | Declare `requires` (external tools) | Check the tools exist on PATH before `install` |
-| Call `http`, `fs`, `sh` | Implement them, relative to the working directory; check exit codes (`sh` raises on non-zero) |
+| Call `gpm.http`, `gpm.fs`, `gpm.json`, `gpm.sh` | Implement them, relative to the working directory; check exit codes (`gpm.sh` raises on non-zero) |
 
 Rules that follow from this:
 
@@ -101,19 +101,19 @@ return {
 		asset = { "", help = "release asset" },
 	},
 	latest = function(ctx)
-		return http.get_json("https://api.github.com/repos/" .. ctx.options.repo .. "/releases/latest").tag_name
+		return gpm.http.get_json("https://api.github.com/repos/" .. ctx.options.repo .. "/releases/latest").tag_name
 	end,
 	install = function(ctx, version)
 		local url = ("https://github.com/%s/releases/download/%s/%s"):format(ctx.options.repo, version, ctx.options.asset)
-		local file = http.download(url, ctx.options.asset)
-		sh.tar("-xf", file)
-		return fs.find("**/" .. ctx.name)
+		local file = gpm.http.download(url, ctx.options.asset)
+		gpm.sh.tar("-xf", file)
+		return gpm.fs.find("**/" .. ctx.name)
 	end,
 }
 ```
 
 - The working directory is the scoped dir, shared by `latest` and `install` of the same package
-  and created before `latest` runs. Relative paths and `sh` refer to it; there is no `ctx.tmp`.
+  and created before `latest` runs. Relative paths and `gpm.sh` refer to it; there is no `ctx.tmp`.
   `install` always runs after `latest`, so it can use files `latest` left behind.
 - The script is evaluated on load, and the host loads it again for each package, so a loaded
   handler serves exactly one package run; its top level declares `requires` and `options`,
@@ -271,7 +271,10 @@ above is what matters.
 
 - Unit tests live in the modules they test: `confine`, id validation, option parsing, and store
   removal.
-- `src/testutil.rs` sets one temp `GPM_HOME` per test binary and copies the Lua fixtures from
-  `tests/fixtures/handlers/` once. Tests call `ctx()` before loading a handler.
-- Engine tests run the add and update pipeline with fixture handlers that use `fs`, `sh`, and
-  `http`. The `http` test uses a local TCP listener; tests never need the network.
+- `src/testutil.rs` sets one temp `GPM_HOME` per test binary, copies the Lua fixtures from
+  `src/engine/test/` once, and provides `in_dir` which holds the shared cwd lock. Tests call
+  `ctx()` before loading a handler.
+- Engine tests run the add and update pipeline with fixture handlers. Host API tests live beside
+  each module in `src/engine/api/` and load plain Lua scripts from `src/engine/api/test/`
+  (`fs.lua`, `http.lua`, `json.lua`, `sh.lua`). The `http` test uses a local TCP listener; tests
+  never need the network.

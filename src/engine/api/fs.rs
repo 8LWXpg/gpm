@@ -1,14 +1,14 @@
-//! `fs.find`, `fs.exists`, `fs.sha256`, `fs.copy`. Relative paths use the process cwd;
-//! absolute paths are used as given.
+//! `gpm.fs.find`, `gpm.fs.exists`, `gpm.fs.sha256`, `gpm.fs.copy`. Relative paths use
+//! the process cwd; absolute paths are used as given.
 
 use std::path::Path;
 use std::{fs as std_fs, io};
 
 use glob::glob;
-use mlua::Lua;
+use mlua::{Lua, Table};
 use sha2::{Digest, Sha256};
 
-pub fn register(lua: &Lua) -> mlua::Result<()> {
+pub fn register(lua: &Lua, gpm: &Table) -> mlua::Result<()> {
 	let fs = lua.create_table()?;
 	fs.set("find", lua.create_function(|_, pattern: String| find(&pattern))?)?;
 	fs.set(
@@ -20,7 +20,7 @@ pub fn register(lua: &Lua) -> mlua::Result<()> {
 		"copy",
 		lua.create_function(|_, (src, dst): (String, Option<String>)| copy(&src, dst.as_deref()))?,
 	)?;
-	lua.globals().set("fs", fs)
+	gpm.set("fs", fs)
 }
 
 fn find(pattern: &str) -> mlua::Result<String> {
@@ -69,4 +69,29 @@ fn copy_path(src: &Path, dst: &Path) -> io::Result<()> {
 
 fn io_error(api: &str, path: &Path, error: io::Error) -> mlua::Error {
 	mlua::Error::runtime(format!("{api}: {}: {error}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+	use std::fs;
+
+	use mlua::Lua;
+
+	use crate::testutil::in_dir;
+
+	#[test]
+	fn fs_functions() {
+		let lua = Lua::new();
+		super::super::register(&lua).unwrap();
+		in_dir(|| {
+			fs::write("a.txt", "a").unwrap();
+			fs::write("abc.txt", "abc").unwrap();
+			fs::create_dir("dir").unwrap();
+			fs::write("dir/x.txt", "x").unwrap();
+			lua.load(include_str!("test/fs.lua"))
+				.set_name("test/fs.lua")
+				.exec()
+				.unwrap();
+		});
+	}
 }

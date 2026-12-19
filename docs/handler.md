@@ -26,13 +26,13 @@ return {
 		asset = { "", help = "release asset" },
 	},
 	latest = function(ctx)
-		return http.get_json("https://api.github.com/repos/" .. ctx.options.repo .. "/releases/latest").tag_name
+		return gpm.http.get_json("https://api.github.com/repos/" .. ctx.options.repo .. "/releases/latest").tag_name
 	end,
 	install = function(ctx, version)
 		local url = ("https://github.com/%s/releases/download/%s/%s"):format(ctx.options.repo, version, ctx.options.asset)
-		local file = http.download(url, ctx.options.asset)
-		sh.tar("-xf", file)
-		return fs.find("**/" .. ctx.name)
+		local file = gpm.http.download(url, ctx.options.asset)
+		gpm.sh.tar("-xf", file)
+		return gpm.fs.find("**/" .. ctx.name)
 	end,
 }
 ```
@@ -56,7 +56,7 @@ Versions are opaque strings.
 
 - `latest` and `install` for one package run in the same temporary directory.
 - That directory is the working directory.
-- Relative paths and `sh` refer to it.
+- Relative paths and `gpm.sh` refer to it.
 - `install` always runs after `latest`.
 - `install` can use files `latest` left behind.
 - `install` returns one relative path.
@@ -83,23 +83,35 @@ Each option is `name = { default, path?, help }`.
 
 ## Host API
 
-### `http`
+Everything lives on the global `gpm` table.
 
-- `http.get_json(url)`: parse the response body as JSON. Non-2xx raises.
-- `http.get_text(url)`: return the response body as text. Non-2xx raises.
-- `http.redirect(url)`: return the first `Location` header, or nil. Does not follow.
-- `http.download(url, name)`: write the response body to `name` and return `name`.
+### `gpm.http`
 
-### `fs`
+- `gpm.http.get_json(url)`: parse the response body as JSON. Non-2xx raises.
+- `gpm.http.get_text(url)`: return the response body as text. Non-2xx raises.
+- `gpm.http.redirect(url)`: return the first `Location` header, or nil. Does not follow.
+- `gpm.http.download(url, name)`: write the response body to `name` and return `name`.
 
-- `fs.find(glob)`: return the first match under the working directory, sorted. Raises if none.
-- `fs.exists(path)`: return true if the path exists.
-- `fs.sha256(path)`: return the lowercase hex SHA-256.
-- `fs.copy(src, dst?)`: copy a file or directory. `dst` defaults to `./<src file name>`. Return `dst`.
+### `gpm.json`
 
-### `sh`
+- `gpm.json.decode(text)`: parse a JSON string into Lua values.
+- JSON objects become tables, arrays become sequence tables, and `null` becomes `nil`.
+- Invalid JSON raises.
+- `gpm.json.encode(value)`: encode a Lua value as a compact JSON string.
+- Tables with consecutive integer keys become arrays; other tables become objects; empty tables become `{}`.
+- Mixed tables (array and non-integer keys), functions/userdata, and reference cycles raise.
+- Object key order is not guaranteed.
 
-- `sh.<tool>(args...)`: run `<tool>` directly, without a shell, in the working directory.
+### `gpm.fs`
+
+- `gpm.fs.find(glob)`: return the first match under the working directory, sorted. Raises if none.
+- `gpm.fs.exists(path)`: return true if the path exists.
+- `gpm.fs.sha256(path)`: return the lowercase hex SHA-256.
+- `gpm.fs.copy(src, dst?)`: copy a file or directory. `dst` defaults to `./<src file name>`. Return `dst`.
+
+### `gpm.sh`
+
+- `gpm.sh.<tool>(args...)`: run `<tool>` directly, without a shell, in the working directory.
 - All arguments are strings.
 - A non-zero exit code raises.
 - Use `requires` to list external tools.

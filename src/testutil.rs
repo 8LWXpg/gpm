@@ -2,9 +2,10 @@
 
 use std::fs;
 use std::path::Path;
-use std::sync::LazyLock;
+use std::sync::{LazyLock, Mutex};
 
 use crate::context::{CTX, Context};
+use crate::scopedir::ScopeDir;
 
 /// One shared `GPM_HOME` for the whole test binary; `CTX` reads it once.
 static HOME: LazyLock<()> = LazyLock::new(|| {
@@ -15,7 +16,7 @@ static HOME: LazyLock<()> = LazyLock::new(|| {
 	unsafe { std::env::set_var("GPM_HOME", &dir) };
 	let _ = &*CTX;
 	fs::create_dir_all(&CTX.handlers_dir).unwrap();
-	let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/handlers");
+	let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/engine/test");
 	for entry in fs::read_dir(fixtures).unwrap() {
 		let entry = entry.unwrap();
 		fs::copy(entry.path(), CTX.handlers_dir.join(entry.file_name())).unwrap();
@@ -26,4 +27,14 @@ static HOME: LazyLock<()> = LazyLock::new(|| {
 pub fn ctx() -> &'static Context {
 	LazyLock::force(&HOME);
 	&CTX
+}
+
+/// The process cwd is global; tests that change it take turns.
+static CWD: Mutex<()> = Mutex::new(());
+
+/// Run `f` in a fresh scoped dir; the scope restores the cwd when dropped.
+pub fn in_dir<T>(f: impl FnOnce() -> T) -> T {
+	let _guard = CWD.lock().unwrap_or_else(|e| e.into_inner());
+	let _dir = ScopeDir::create(&ctx().home).unwrap();
+	f()
 }

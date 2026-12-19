@@ -24,10 +24,10 @@
 
 --- Handler module contract.
 --- `latest` and `install` for a package share a temporary working directory;
---- relative paths and `sh` commands resolve there. Because `install` always runs
+--- relative paths and `gpm.sh` commands resolve there. Because `install` always runs
 --- after `latest`, it can reuse artifacts left in that directory.
 ---@class gpm.Handler
----@field requires? string[] External tools invoked via `sh`; verified by the host before `install`.
+---@field requires? string[] External tools invoked via `gpm.sh`; verified by the host before `install`.
 ---@field options? table<string, gpm.Option|any> Option definitions keyed by flag name.
 ---@field latest fun(ctx: gpm.Context): string Returns the latest version token; compared by inequality against the installed version.
 ---@field install fun(ctx: gpm.Context, version: string): string Returns ONE file or directory path relative to the working directory.
@@ -36,6 +36,10 @@
 ---@field code integer Exit status code.
 ---@field stdout string Captured standard output.
 ---@field stderr string Captured standard error.
+
+---@class gpm.Json
+---@field decode fun(text: string): any Parses a JSON string into Lua values; `null` becomes `nil`; invalid JSON raises.
+---@field encode fun(value: any): string Encodes a Lua value as compact JSON; empty tables become `{}`; mixed tables, functions/userdata and cycles raise.
 
 ---@class gpm.Http
 ---@field get_json fun(url: string): any Fetches JSON; raises on non-2xx responses.
@@ -49,13 +53,12 @@
 ---@field sha256 fun(path: string): string Returns the lowercase hex SHA-256 digest of `path`.
 ---@field copy fun(src: string, dst?: string): string Copies a file or directory; `dst` defaults to `./<basename(src)>` and is returned.
 
----@type gpm.Http
-http = {}
+---@class gpm.Host
+---@field http gpm.Http
+---@field fs gpm.Fs
+---@field json gpm.Json
+---@field sh table<string, fun(...: string): gpm.ExecResult> Executes `<tool>` directly (no shell); a non-zero exit code raises.
 
----@type gpm.Fs
-fs = {}
-
---- Executes `<tool>` directly (without a shell) in the working directory.
---- All arguments must be strings; a non-zero exit code raises an error.
----@type table<string, fun(...: string): gpm.ExecResult>
-sh = {}
+--- The host API available to handlers.
+---@type gpm.Host
+gpm = {}

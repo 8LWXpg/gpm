@@ -9,6 +9,6 @@ return {
 		return ctx.options.version
 	end,
 	install = function(ctx)
-		return fs.copy(ctx.options.source)
+		return gpm.fs.copy(ctx.options.source)
 	end,
 }

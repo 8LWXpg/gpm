@@ -14,7 +14,7 @@ return {
 		return table.concat({ ctx.name, ctx.options.word, ctx.platform.os, ctx.platform.arch }, "|")
 	end,
 	install = function(ctx, version)
-		assert(fs.exists(ctx.name .. ".latest"), "latest should leave files for install")
+		assert(gpm.fs.exists(ctx.name .. ".latest"), "latest should leave files for install")
 		local file = assert(io.open(version, "w"))
 		file:close()
 		return version

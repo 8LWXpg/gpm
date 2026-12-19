@@ -1,13 +1,13 @@
-//! `http.get_json`, `http.get_text`, `http.redirect`, `http.download`.
+//! `gpm.http.get_json`, `gpm.http.get_text`, `gpm.http.redirect`, `gpm.http.download`.
 //! `download` writes the body to the given name and returns it.
 
 use std::path::Path;
 use std::sync::LazyLock;
 use std::{fs, io};
 
-use mlua::{Lua, LuaSerdeExt};
+use mlua::{Lua, Table};
 
-pub fn register(lua: &Lua) -> mlua::Result<()> {
+pub fn register(lua: &Lua, gpm: &Table) -> mlua::Result<()> {
 	let http = lua.create_table()?;
 
 	http.set(
@@ -19,12 +19,7 @@ pub fn register(lua: &Lua) -> mlua::Result<()> {
 		"get_json",
 		lua.create_function(|lua, url: String| {
 			let text = text("http.get_json", &url)?;
-			let value: serde_json::Value =
-				serde_json::from_str(&text).map_err(|e| mlua::Error::runtime(format!("http.get_json: {url}: {e}")))?;
-			let options = mlua::serde::SerializeOptions::new()
-				.serialize_none_to_null(false)
-				.serialize_unit_to_null(false);
-			lua.to_value_with(&value, options)
+			super::json::parse(lua, &text).map_err(|e| mlua::Error::runtime(format!("http.get_json: {url}: {e}")))
 		})?,
 	)?;
 
@@ -35,7 +30,7 @@ pub fn register(lua: &Lua) -> mlua::Result<()> {
 		lua.create_function(|_, (url, name): (String, String)| download(&url, &name))?,
 	)?;
 
-	lua.globals().set("http", http)
+	gpm.set("http", http)
 }
 
 fn agent(follow_redirects: bool) -> &'static ureq::Agent {
@@ -105,4 +100,65 @@ fn check_status(api: &str, url: &str, status: ureq::http::StatusCode) -> mlua::R
 
 fn io_error(url: &str, path: &Path, error: io::Error) -> mlua::Error {
 	mlua::Error::runtime(format!("http.download: {url}: {}: {error}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+	use std::io::{Read, Write};
+	use std::net::TcpListener;
+	use std::thread;
+
+	use mlua::Lua;
+
+	use crate::testutil::in_dir;
+
+	fn serve(listener: TcpListener) {
+		thread::spawn(move || {
+			for _ in 0..16 {
+				let Ok((mut stream, _)) = listener.accept() else {
+					return;
+				};
+				let mut buffer = [0; 4096];
+				let Ok(n) = stream.read(&mut buffer) else {
+					continue;
+				};
+				let request = String::from_utf8_lossy(&buffer[..n]);
+				let path = request.split_whitespace().nth(1).unwrap_or("/");
+				let (status, body, content_type, location) = match path {
+					"/text" => (200, "hello", "text/plain", None),
+					"/json" => (200, r#"{"name":"gpm","missing":null}"#, "application/json", None),
+					"/redirect" => (302, "", "text/plain", Some("/next")),
+					"/download" => (200, "bytes", "application/octet-stream", None),
+					_ => (404, "", "text/plain", None),
+				};
+				let mut response = format!(
+					"HTTP/1.1 {status} OK\r\nContent-Length: {}\r\nContent-Type: {content_type}\r\nConnection: close\r\n",
+					body.len()
+				);
+				if let Some(location) = location {
+					response.push_str(&format!("Location: {location}\r\n"));
+				}
+				response.push_str("\r\n");
+				response.push_str(body);
+				let _ = stream.write_all(response.as_bytes());
+			}
+		});
+	}
+
+	#[test]
+	fn http_functions() {
+		let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+		let addr = listener.local_addr().unwrap();
+		serve(listener);
+
+		let lua = Lua::new();
+		super::super::register(&lua).unwrap();
+		lua.globals().set("base", format!("http://{addr}")).unwrap();
+		in_dir(|| {
+			lua.load(include_str!("test/http.lua"))
+				.set_name("test/http.lua")
+				.exec()
+				.unwrap();
+		});
+	}
 }
