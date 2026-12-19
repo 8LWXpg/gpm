@@ -17,7 +17,7 @@ pub enum Kind {
 	Invalid(String),
 	#[error("toml: {0}")]
 	Toml(String),
-	#[error("{0}")]
+	#[error("lua {0}")]
 	Lua(String),
 	/// Last resort, anything not mapped above.
 	#[error("{0}")]

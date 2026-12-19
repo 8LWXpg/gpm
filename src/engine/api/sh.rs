@@ -28,7 +28,7 @@ fn run(lua: &Lua, tool: &str, args: Variadic<String>) -> mlua::Result<Table> {
 	let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
 	if !output.status.success() {
 		return Err(mlua::Error::runtime(format!(
-			"sh.{tool}: exited with code {code}: {stderr}"
+			"sh.{tool} exited with code {code}: {stderr}"
 		)));
 	}
 	let result = lua.create_table()?;

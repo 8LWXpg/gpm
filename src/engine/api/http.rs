@@ -19,7 +19,7 @@ pub fn register(lua: &Lua, gpm: &Table) -> mlua::Result<()> {
 		"get_json",
 		lua.create_function(|lua, url: String| {
 			let text = text("http.get_json", &url)?;
-			super::json::parse(lua, &text).map_err(|e| mlua::Error::runtime(format!("http.get_json: {url}: {e}")))
+			super::json::parse(lua, &text).map_err(|e| mlua::Error::runtime(format!("http.get_json({url}): {e}")))
 		})?,
 	)?;
 
@@ -52,19 +52,19 @@ fn text(api: &str, url: &str) -> mlua::Result<String> {
 	let mut response = agent(true)
 		.get(url)
 		.call()
-		.map_err(|e| mlua::Error::runtime(format!("{api}: {url}: {e}")))?;
+		.map_err(|e| mlua::Error::runtime(format!("{api}({url}): {e}")))?;
 	check_status(api, url, response.status())?;
 	response
 		.body_mut()
 		.read_to_string()
-		.map_err(|e| mlua::Error::runtime(format!("{api}: {url}: {e}")))
+		.map_err(|e| mlua::Error::runtime(format!("{api}({url}): {e}")))
 }
 
 fn redirect(url: &str) -> mlua::Result<Option<String>> {
 	let response = agent(false)
 		.get(url)
 		.call()
-		.map_err(|e| mlua::Error::runtime(format!("http.redirect: {url}: {e}")))?;
+		.map_err(|e| mlua::Error::runtime(format!("http.redirect({url}): {e}")))?;
 	if !response.status().is_redirection() {
 		return Ok(None);
 	}
@@ -79,7 +79,7 @@ fn download(url: &str, name: &str) -> mlua::Result<String> {
 	let mut response = agent(true)
 		.get(url)
 		.call()
-		.map_err(|e| mlua::Error::runtime(format!("http.download: {url}: {e}")))?;
+		.map_err(|e| mlua::Error::runtime(format!("http.download({url}): {e}")))?;
 	check_status("http.download", url, response.status())?;
 
 	let mut file = fs::File::create(name).map_err(|e| io_error(url, Path::new(name), e))?;
@@ -92,14 +92,14 @@ fn check_status(api: &str, url: &str, status: ureq::http::StatusCode) -> mlua::R
 		return Ok(());
 	}
 	Err(mlua::Error::runtime(format!(
-		"{api}: {url}: HTTP {} {}",
+		"{api}({url}): HTTP {} {}",
 		status.as_u16(),
 		status.canonical_reason().unwrap_or("")
 	)))
 }
 
 fn io_error(url: &str, path: &Path, error: io::Error) -> mlua::Error {
-	mlua::Error::runtime(format!("http.download: {url}: {}: {error}", path.display()))
+	mlua::Error::runtime(format!("http.download({url}): {}: {error}", path.display()))
 }
 
 #[cfg(test)]
