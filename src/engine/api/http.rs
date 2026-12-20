@@ -7,6 +7,8 @@ use std::{fs, io};
 
 use mlua::{Lua, Table};
 
+use super::api_error;
+
 pub fn register(lua: &Lua, gpm: &Table) -> mlua::Result<()> {
 	let http = lua.create_table()?;
 
@@ -19,7 +21,7 @@ pub fn register(lua: &Lua, gpm: &Table) -> mlua::Result<()> {
 		"get_json",
 		lua.create_function(|lua, url: String| {
 			let text = text("http.get_json", &url)?;
-			super::json::parse(lua, &text).map_err(|e| mlua::Error::runtime(format!("http.get_json({url}): {e}")))
+			super::json::parse(lua, &text).map_err(|e| api_error("http.get_json", &url, e))
 		})?,
 	)?;
 
@@ -27,7 +29,7 @@ pub fn register(lua: &Lua, gpm: &Table) -> mlua::Result<()> {
 
 	http.set(
 		"download",
-		lua.create_function(|_, (url, name): (String, String)| download(&url, &name))?,
+		lua.create_function(|_, (url, name): (String, Option<String>)| download(&url, name.as_deref()))?,
 	)?;
 
 	gpm.set("http", http)
@@ -49,22 +51,16 @@ fn build_agent(follow_redirects: bool) -> ureq::Agent {
 }
 
 fn text(api: &str, url: &str) -> mlua::Result<String> {
-	let mut response = agent(true)
-		.get(url)
-		.call()
-		.map_err(|e| mlua::Error::runtime(format!("{api}({url}): {e}")))?;
+	let mut response = agent(true).get(url).call().map_err(|e| api_error(api, url, e))?;
 	check_status(api, url, response.status())?;
-	response
-		.body_mut()
-		.read_to_string()
-		.map_err(|e| mlua::Error::runtime(format!("{api}({url}): {e}")))
+	response.body_mut().read_to_string().map_err(|e| api_error(api, url, e))
 }
 
 fn redirect(url: &str) -> mlua::Result<Option<String>> {
 	let response = agent(false)
 		.get(url)
 		.call()
-		.map_err(|e| mlua::Error::runtime(format!("http.redirect({url}): {e}")))?;
+		.map_err(|e| api_error("http.redirect", url, e))?;
 	if !response.status().is_redirection() {
 		return Ok(None);
 	}
@@ -75,31 +71,50 @@ fn redirect(url: &str) -> mlua::Result<Option<String>> {
 		.map(str::to_owned))
 }
 
-fn download(url: &str, name: &str) -> mlua::Result<String> {
+fn download(url: &str, name: Option<&str>) -> mlua::Result<String> {
 	let mut response = agent(true)
 		.get(url)
 		.call()
-		.map_err(|e| mlua::Error::runtime(format!("http.download({url}): {e}")))?;
+		.map_err(|e| api_error("http.download", url, e))?;
 	check_status("http.download", url, response.status())?;
 
-	let mut file = fs::File::create(name).map_err(|e| io_error(url, Path::new(name), e))?;
-	io::copy(&mut response.body_mut().as_reader(), &mut file).map_err(|e| io_error(url, Path::new(name), e))?;
-	Ok(name.to_owned())
+	let name = name
+		.map(str::to_owned)
+		.or_else(|| disposition_name(response.headers()))
+		.ok_or_else(|| api_error("http.download", url, "no filename in Content-Disposition"))?;
+
+	let path = Path::new(&name);
+	let mut file =
+		fs::File::create(path).map_err(|e| api_error("http.download", url, format!("{}: {e}", path.display())))?;
+	io::copy(&mut response.body_mut().as_reader(), &mut file)
+		.map_err(|e| api_error("http.download", url, format!("{}: {e}", path.display())))?;
+	Ok(name)
+}
+
+/// `filename` parameter of `Content-Disposition`, quoted or bare, stripped to its final path
+/// component.
+// shortcut: only `filename`; `filename*` (RFC 5987) is ignored, upgrade if servers send only that.
+fn disposition_name(headers: &ureq::http::HeaderMap) -> Option<String> {
+	let value = headers.get("Content-Disposition")?.to_str().ok()?;
+	value.split(';').find_map(|part| {
+		let (key, value) = part.split_once('=')?;
+		if !key.trim().eq_ignore_ascii_case("filename") {
+			return None;
+		}
+		let file = Path::new(value.trim().trim_matches('"')).file_name()?;
+		Some(file.to_string_lossy().into_owned())
+	})
 }
 
 fn check_status(api: &str, url: &str, status: ureq::http::StatusCode) -> mlua::Result<()> {
 	if status.is_success() {
 		return Ok(());
 	}
-	Err(mlua::Error::runtime(format!(
-		"{api}({url}): HTTP {} {}",
-		status.as_u16(),
-		status.canonical_reason().unwrap_or("")
-	)))
-}
-
-fn io_error(url: &str, path: &Path, error: io::Error) -> mlua::Error {
-	mlua::Error::runtime(format!("http.download({url}): {}: {error}", path.display()))
+	Err(api_error(
+		api,
+		url,
+		format!("HTTP {} {}", status.as_u16(), status.canonical_reason().unwrap_or("")),
+	))
 }
 
 #[cfg(test)]
@@ -124,12 +139,19 @@ mod tests {
 				};
 				let request = String::from_utf8_lossy(&buffer[..n]);
 				let path = request.split_whitespace().nth(1).unwrap_or("/");
-				let (status, body, content_type, location) = match path {
-					"/text" => (200, "hello", "text/plain", None),
-					"/json" => (200, r#"{"name":"gpm","missing":null}"#, "application/json", None),
-					"/redirect" => (302, "", "text/plain", Some("/next")),
-					"/download" => (200, "bytes", "application/octet-stream", None),
-					_ => (404, "", "text/plain", None),
+				let (status, body, content_type, location, disposition) = match path {
+					"/text" => (200, "hello", "text/plain", None, None),
+					"/json" => (200, r#"{"name":"gpm","missing":null}"#, "application/json", None, None),
+					"/redirect" => (302, "", "text/plain", Some("/next"), None),
+					"/download" => (
+						200,
+						"bytes",
+						"application/octet-stream",
+						None,
+						Some("attachment; filename=\"file.bin\""),
+					),
+					"/download-noname" => (200, "bytes", "application/octet-stream", None, None),
+					_ => (404, "", "text/plain", None, None),
 				};
 				let mut response = format!(
 					"HTTP/1.1 {status} OK\r\nContent-Length: {}\r\nContent-Type: {content_type}\r\nConnection: close\r\n",
@@ -137,6 +159,9 @@ mod tests {
 				);
 				if let Some(location) = location {
 					response.push_str(&format!("Location: {location}\r\n"));
+				}
+				if let Some(disposition) = disposition {
+					response.push_str(&format!("Content-Disposition: {disposition}\r\n"));
 				}
 				response.push_str("\r\n");
 				response.push_str(body);

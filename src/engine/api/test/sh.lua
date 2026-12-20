@@ -1,6 +1,5 @@
-local result = gpm.sh.echo("hello")
-assert(result.code == 0)
-assert(result.stdout:find("hello"))
+local out = gpm.sh.echo("hello")
+assert(out:find("hello"), out)
 local ok, err = pcall(gpm.sh["false"])
 assert(not ok)
 assert(tostring(err):find("code 1"), tostring(err))

@@ -10,7 +10,6 @@ use crate::ui::success;
 
 const LUA_META: &[u8] = crate::assets::META.as_bytes();
 const LUARC: &[u8] = crate::assets::LUARC.as_bytes();
-const GITIGNORE: &[u8] = crate::assets::GITIGNORE.as_bytes();
 
 pub fn init(_cmd: InitArgs) -> Result<()> {
 	fs::create_dir_all(&CTX.handlers_dir).at(&CTX.handlers_dir)?;
@@ -21,7 +20,6 @@ pub fn init(_cmd: InitArgs) -> Result<()> {
 
 	create_file(CTX.lib_dir.join("meta.lua"), LUA_META)?;
 	create_file(CTX.home.join(".luarc.json"), LUARC)?;
-	create_file(CTX.home.join(".gitignore"), GITIGNORE)?;
 
 	success!("Initialized at {}", CTX.home.display());
 	Ok(())

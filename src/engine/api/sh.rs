@@ -1,9 +1,11 @@
 //! `gpm.sh.<tool>(args...)`: a table whose `__index` returns a runner for any tool name.
-//! Runs with the process cwd; a non-zero exit raises; returns `{ code, stdout, stderr }`.
+//! Runs with the process cwd; a non-zero exit raises; returns stdout.
 
 use std::process::Command;
 
 use mlua::{Lua, Table, Variadic};
+
+use super::api_error_no_args;
 
 pub fn register(lua: &Lua, gpm: &Table) -> mlua::Result<()> {
 	let sh = lua.create_table()?;
@@ -11,31 +13,25 @@ pub fn register(lua: &Lua, gpm: &Table) -> mlua::Result<()> {
 	meta.set(
 		"__index",
 		lua.create_function(|lua, (_, tool): (Table, String)| {
-			lua.create_function(move |lua, args: Variadic<String>| run(lua, &tool, args))
+			lua.create_function(move |_, args: Variadic<String>| run(&tool, args))
 		})?,
 	)?;
 	sh.set_metatable(Some(meta))?;
 	gpm.set("sh", sh)
 }
 
-fn run(lua: &Lua, tool: &str, args: Variadic<String>) -> mlua::Result<Table> {
+fn run(tool: &str, args: Variadic<String>) -> mlua::Result<String> {
+	let api = format!("sh.{tool}");
 	let output = Command::new(tool)
 		.args(args.iter())
 		.output()
-		.map_err(|e| mlua::Error::runtime(format!("sh.{tool}: {e}")))?;
-	let code = output.status.code().unwrap_or(-1);
-	let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-	let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+		.map_err(|e| api_error_no_args(&api, e))?;
 	if !output.status.success() {
-		return Err(mlua::Error::runtime(format!(
-			"sh.{tool} exited with code {code}: {stderr}"
-		)));
+		let code = output.status.code().unwrap_or(-1);
+		let stderr = String::from_utf8_lossy(&output.stderr);
+		return Err(api_error_no_args(&format!("{api} exited with code {code}"), stderr));
 	}
-	let result = lua.create_table()?;
-	result.set("code", code)?;
-	result.set("stdout", stdout)?;
-	result.set("stderr", stderr)?;
-	Ok(result)
+	Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 #[cfg(test)]

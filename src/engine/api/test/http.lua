@@ -15,5 +15,10 @@ local file = gpm.http.download(base .. "/download", "file.bin")
 assert(file == "file.bin")
 assert(gpm.fs.exists(file))
 
+local named = gpm.http.download(base .. "/download")
+assert(named == "file.bin", named)
+assert(gpm.fs.exists(named))
+
 assert(not pcall(gpm.http.get_text, base .. "/missing"), "404 should raise")
 assert(not pcall(gpm.http.download, base .. "/missing", "missing.bin"), "404 should raise")
+assert(not pcall(gpm.http.download, base .. "/download-noname"), "missing filename should raise")

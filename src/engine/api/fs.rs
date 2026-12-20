@@ -8,6 +8,8 @@ use glob::glob;
 use mlua::{Lua, Table};
 use sha2::{Digest, Sha256};
 
+use super::api_error;
+
 pub fn register(lua: &Lua, gpm: &Table) -> mlua::Result<()> {
 	let fs = lua.create_table()?;
 	fs.set("find", lua.create_function(|_, pattern: String| find(&pattern))?)?;
@@ -25,17 +27,16 @@ pub fn register(lua: &Lua, gpm: &Table) -> mlua::Result<()> {
 
 fn find(pattern: &str) -> mlua::Result<String> {
 	let mut paths = glob(pattern)
-		.map_err(|e| mlua::Error::runtime(format!("fs.find({pattern}): {e}")))?
+		.map_err(|e| api_error("fs.find", pattern, e))?
 		.filter_map(std::result::Result::ok)
 		.collect::<Vec<_>>();
-	let found = paths
-		.first()
-		.ok_or_else(|| mlua::Error::runtime(format!("fs.find({pattern}): no match")))?;
+	let found = paths.first().ok_or_else(|| api_error("fs.find", pattern, "no match"))?;
+
 	Ok(found.to_string_lossy().into_owned())
 }
 
 fn sha256(path: &str) -> mlua::Result<String> {
-	let bytes = std_fs::read(path).map_err(|e| io_error("fs.sha256", Path::new(path), e))?;
+	let bytes = std_fs::read(path).map_err(|e| api_error("fs.sha256", path, e))?;
 	let digest = Sha256::digest(bytes);
 	Ok(digest.iter().map(|b| format!("{b:02x}")).collect())
 }
@@ -45,8 +46,8 @@ fn copy(src: &str, dst: Option<&str>) -> mlua::Result<String> {
 	let dst = dst
 		.map(str::to_owned)
 		.or_else(|| src.file_name().map(|n| n.to_string_lossy().into_owned()))
-		.ok_or_else(|| mlua::Error::runtime(format!("fs.copy({}): no file name", src.display())))?;
-	copy_path(src, Path::new(&dst)).map_err(|e| io_error("fs.copy", Path::new(&dst), e))?;
+		.ok_or_else(|| api_error("fs.copy", src.display(), "no file name"))?;
+	copy_path(src, Path::new(&dst)).map_err(|e| api_error("fs.copy", &dst, e))?;
 	Ok(dst)
 }
 
@@ -64,10 +65,6 @@ fn copy_path(src: &Path, dst: &Path) -> io::Result<()> {
 		}
 		std_fs::copy(src, dst).map(|_| ())
 	}
-}
-
-fn io_error(api: &str, path: &Path, error: io::Error) -> mlua::Error {
-	mlua::Error::runtime(format!("{api}({}): {error}", path.display()))
 }
 
 #[cfg(test)]

@@ -90,7 +90,7 @@ Everything lives on the global `gpm` table.
 - `gpm.http.get_json(url)`: parse the response body as JSON. Non-2xx raises.
 - `gpm.http.get_text(url)`: return the response body as text. Non-2xx raises.
 - `gpm.http.redirect(url)`: return the first `Location` header, or nil. Does not follow.
-- `gpm.http.download(url, name)`: write the response body to `name` and return `name`.
+- `gpm.http.download(url, name?)`: write the response body to `name` and return `name`. `name` defaults to the `Content-Disposition` filename; raise if it is absent.
 
 ### `gpm.json`
 
@@ -113,7 +113,8 @@ Everything lives on the global `gpm` table.
 
 - `gpm.sh.<tool>(args...)`: run `<tool>` directly, without a shell, in the working directory.
 - All arguments are strings.
-- A non-zero exit code raises.
+- Returns stdout.
+- A non-zero exit code raises with stderr.
 - Use `requires` to list external tools.
 
 ## Editor Support

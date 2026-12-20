@@ -18,9 +18,7 @@ return {
 	latest = function(ctx)
 		local path = ctx.options.path ---@type string
 		-- Validate CLI options explicitly before using them.
-		if path == "" then
-			error("missing --path")
-		end
+		assert(path ~= "", "option --path missing")
 		-- Return a short content digest; the host detects updates via plain
 		-- inequality against the previously installed version.
 		return gpm.fs.sha256(path):sub(1, 12)
@@ -29,12 +27,11 @@ return {
 	-- Runs in the same temporary directory as `latest`. Return ONE path (file or
 	-- directory) relative to that directory; the host validates it and moves it
 	-- to `<store>/<ctx.name>`.
-	install = function(ctx, version)
+	install = function(ctx, _version)
 		---@cast ctx.options.path string
 		-- `latest` already validated `ctx.options.path`.
 		-- `gpm.fs.copy` copies the target into the temporary working directory.
 		local copied = gpm.fs.copy(ctx.options.path)
-		assert(gpm.fs.sha256(copied):sub(1, 12) == version, "source changed during install")
 		return copied
 	end,
 }

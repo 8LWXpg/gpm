@@ -32,11 +32,6 @@
 ---@field latest fun(ctx: gpm.Context): string Returns the latest version token; compared by inequality against the installed version.
 ---@field install fun(ctx: gpm.Context, version: string): string Returns ONE file or directory path relative to the working directory.
 
----@class gpm.ExecResult
----@field code integer Exit status code.
----@field stdout string Captured standard output.
----@field stderr string Captured standard error.
-
 ---@class gpm.Json
 ---@field decode fun(text: string): any Parses a JSON string into Lua values; `null` becomes `nil`; invalid JSON raises.
 ---@field encode fun(value: any): string Encodes a Lua value as compact JSON; empty tables become `{}`; mixed tables, functions/userdata and cycles raise.
@@ -45,7 +40,7 @@
 ---@field get_json fun(url: string): any Fetches JSON; raises on non-2xx responses.
 ---@field get_text fun(url: string): string Fetches response text; raises on non-2xx responses.
 ---@field redirect fun(url: string): string? Returns the `Location` header of the first redirect without following it, or `nil`.
----@field download fun(url: string, name: string): string Writes the response body to `name` in the working directory and returns `name`.
+---@field download fun(url: string, name?: string): string Writes the response body to `name` and returns `name`; `name` defaults to the `Content-Disposition` filename and raises if absent.
 
 ---@class gpm.Fs
 ---@field find fun(glob: string): string Returns the first match in alphabatical order under the working directory; raises if none match.
@@ -57,7 +52,7 @@
 ---@field http gpm.Http
 ---@field fs gpm.Fs
 ---@field json gpm.Json
----@field sh table<string, fun(...: string): gpm.ExecResult> Executes `<tool>` directly (no shell); a non-zero exit code raises.
+---@field sh table<string, fun(...: string): string> Executes `<tool>` directly (no shell) and returns stdout; a non-zero exit code raises.
 
 --- The host API available to handlers.
 ---@type gpm.Host

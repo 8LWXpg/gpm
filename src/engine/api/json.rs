@@ -5,6 +5,8 @@ use std::ffi::c_void;
 
 use mlua::{Lua, LuaSerdeExt, Table, Value};
 
+use super::api_error_no_args;
+
 pub fn register(lua: &Lua, gpm: &Table) -> mlua::Result<()> {
 	let json = lua.create_table()?;
 	json.set("decode", lua.create_function(|lua, text: String| decode(lua, &text))?)?;
@@ -13,7 +15,7 @@ pub fn register(lua: &Lua, gpm: &Table) -> mlua::Result<()> {
 }
 
 fn encode(lua: &Lua, value: Value) -> mlua::Result<String> {
-	encode_value(lua, value).map_err(|e| mlua::Error::runtime(format!("json.encode: {e}")))
+	encode_value(lua, value).map_err(|e| api_error_no_args("json.encode", e))
 }
 
 fn encode_value(lua: &Lua, value: Value) -> mlua::Result<String> {
@@ -47,7 +49,7 @@ fn check_mixed(value: &Value, ancestors: &mut HashSet<*const c_void>) -> mlua::R
 }
 
 fn decode(lua: &Lua, text: &str) -> mlua::Result<Value> {
-	parse(lua, text).map_err(|e| mlua::Error::runtime(format!("json.decode: {e}")))
+	parse(lua, text).map_err(|e| api_error_no_args("json.decode", e))
 }
 
 /// Parse JSON into a Lua value; the error carries no API name.
