@@ -31,7 +31,6 @@ return {
 		---@cast ctx.options.path string
 		-- `latest` already validated `ctx.options.path`.
 		-- `gpm.fs.copy` copies the target into the temporary working directory.
-		local copied = gpm.fs.copy(ctx.options.path)
-		return copied
+		return gpm.fs.copy(ctx.options.path)
 	end,
 }

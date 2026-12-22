@@ -15,14 +15,12 @@ Two things are fixed by design:
 
 ## Concepts
 
-| Term | Meaning |
-|---|---|
-| **package** | One installed artifact. Identified by an arbitrary **id**; its file or folder is `<store>/<id>`. |
-| **store** | A directory gpm manages. Holds packages, a manifest, and scratch space. Several stores may exist, at any paths. |
-| **handler** | A Lua script that knows how to resolve, download, and unpack one kind of package. Packages are classified by handler. Store and handler are independent. |
-| **registry** | Global list of stores (`config.toml`). |
-| **manifest** | Per-store record of its packages (`versions.toml`). |
-| **scoped dir** | Random temp directory that is the working directory of one package run, shared by `latest` and `install`; created at the start, deleted at the end. |
+- **package**: One installed artifact. Identified by an arbitrary **id**; its file or folder is `<store>/<id>`.
+- **store**: A directory gpm manages. Holds packages, a manifest, and scratch space. Several stores may exist, at any paths.
+- **handler**: A Lua script that knows how to resolve, download, and unpack one kind of package. Packages are classified by handler. Store and handler are independent.
+- **registry**: Global list of stores (`config.toml`).
+- **manifest**: Per-store record of its packages (`versions.toml`).
+- **scoped dir**: Random temp directory that is the working directory of one package run, shared by `latest` and `install`; created at the start, deleted at the end.
 
 ### How the Concepts Relate
 

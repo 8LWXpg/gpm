@@ -2,7 +2,7 @@
 
 So you want to make your own package manager?
 
-For something that feels like overkill to create standalone package manager, but is just too lazy to manually check for updates and download.
+For something that feels like overkill to create standalone package manager, but too cumbersome to manually check for updates and download.
 
 ## Introduction
 
@@ -33,7 +33,7 @@ Set `GPM_HOME` to use another home directory.
 
 ### Download
 
-Download from [latest release](https://github.com/8LWXpg/gpm/releases/latest)
+Download the latest binary from the [releases page](https://github.com/8LWXpg/gpm/releases/latest).
 
 ### Install With `cargo-binstall`
 
@@ -41,7 +41,7 @@ Download from [latest release](https://github.com/8LWXpg/gpm/releases/latest)
 cargo binstall --git https://github.com/8LWXpg/gpm gpm
 ```
 
-### Compile from Source
+### Build from Source
 
 ```shell
 cargo install --git https://github.com/8LWXpg/gpm.git
@@ -49,56 +49,64 @@ cargo install --git https://github.com/8LWXpg/gpm.git
 
 ## Quick Start
 
-### Initialize the Package Manager
+### 1. Initialize `gpm`
 
 ```shell
 gpm init
 ```
 
-### Add a Store
+### 2. Add a Store
 
 ```shell
 gpm store add <NAME>
 ```
 
-The default path is `~/.gpm/stores/<NAME>`.
-Use `-p <PATH>` for another directory.
-See [store](./docs/store.md) for details.
+Stores are created in `~/.gpm/stores/<NAME>` by default. Pass `-p <PATH>` to specify a different directory. See the [store documentation](./docs/store.md) for more details.
 
-### Add a Package Handler
+### 3. Add a Package Handler
 
 ```shell
 gpm handler add <NAME>
 ```
 
-This creates `~/.gpm/handlers/<NAME>.lua` from the template.
-See [handler](./docs/handler.md) for the handler API.
+This generates `~/.gpm/handlers/<NAME>.lua` from the [default template](./assets/handler_template.lua), which treats a local file or folder as the package source. See the [handler documentation](./docs/handler.md) for the full handler API.
 
-### Add a Package
+### 4. Add and Clone a Package
 
 ```shell
-gpm add <ID> -H <HANDLER> -s <STORE> -- [OPTIONS]...
+gpm add -s <STORE> <ID> -H <HANDLER> -- [OPTIONS]...
 ```
 
-Handler options are passed after `--` as `--<name> <value>`.
-A boolean option is a flag and takes no value.
+Pass handler-specific options after `--` using `--<name> <value>`. Boolean options act as flags and takes no value.
 
-### Manage Packages
+For example, using the default handler:
 
 ```shell
+gpm add -s <STORE> <ID> -H <HANDLER> -- --path <PATH>
+```
+
+Once added, clone the package into your current working directory:
+
+```shell
+gpm clone -s <STORE> <ID>
+```
+
+### 5. Manage Packages
+
+```shell
+# List packages in a store
 gpm list -s <STORE>
+
+# Update packages in a store
 gpm update -s <STORE>
 gpm update -s <STORE> --all
-gpm remove <ID> -s <STORE>
+
+# Remove a package
+gpm remove -s <STORE> <ID>
+
+# Clone a package into a specific directory
 gpm clone <ID> -s <STORE> -p <DIR>
 ```
-
-## Features
-
-### Download a Third-Party Cargo Subcommand Instead of Building It
-
-1. Add Cargo's bin directory as a store: `gpm store add cargo -p ~/.cargo/bin`
-2. Add the subcommand: `gpm add <NAME> -H <HANDLER> -s cargo -- [OPTIONS]...`
 
 ## Documentation
 
@@ -106,7 +114,3 @@ gpm clone <ID> -s <STORE> -p <DIR>
 - [Store](./docs/store.md)
 - [Handler](./docs/handler.md)
 - [Architecture](./docs/architecture.md)
-
-## Windows
-
-There's no standard way to pass arguments to executables in Windows, each executable has its own parsing logic. So, if you have issues with passing arguments to certain executables, please open an issue.
