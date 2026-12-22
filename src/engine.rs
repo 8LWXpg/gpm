@@ -13,7 +13,6 @@ pub use runtime::Runtime;
 #[cfg(test)]
 mod tests;
 
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use mlua::{Function, Lua, LuaSerdeExt, Table};
@@ -36,13 +35,9 @@ impl Handler {
 	/// `base` is the stored options for update; `None` applies the declared defaults
 	/// (add). Options are resolved here, before the caller enters the scoped dir.
 	pub fn load(name: &str, id: &str, args: &[String], base: Option<&OptionMap>) -> Result<Self> {
-		let path = handlers::script_path(name);
-		let source = fs::read_to_string(&path).at(&path)?;
-
 		let runtime = Runtime::new()?;
 		let lua = &runtime.lua;
-		let table: Table = lua.load(&source).set_name(format!("@{}", path.display())).eval()?;
-		let def = HandlerDef::from_table(name, lua, &table)?;
+		let def = HandlerDef::new(name, lua)?;
 		let options = def.resolve_options(lua, args, base)?;
 
 		Ok(Self {

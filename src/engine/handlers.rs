@@ -1,6 +1,7 @@
 //! Handler files and the declarations they return.
 
 use std::collections::HashMap;
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use clap::builder::{PathBufValueParser, TypedValueParser};
@@ -9,7 +10,7 @@ use mlua::{FromLua, Function, IntoLua, Lua, LuaSerdeExt, RegistryKey, Table, Val
 
 use crate::config::package::OptionMap;
 use crate::context::CTX;
-use crate::error::{Kind, Result};
+use crate::error::{IoResultExt, Kind, Result};
 
 /// Where handler `name` lives.
 pub fn script_path(name: &str) -> PathBuf {
@@ -154,9 +155,12 @@ pub struct HandlerDef {
 }
 
 impl HandlerDef {
-	/// Read `requires`, `options`, `latest` and `install` from a loaded handler table.
-	pub fn from_table(name: &str, lua: &Lua, table: &Table) -> Result<Self> {
-		let requires = match optional::<_, Table>(table, "requires", "requires")? {
+	/// Load `<handlers>/<name>.lua` and read `requires`, `options`, `latest` and `install`.
+	pub fn new(name: &str, lua: &Lua) -> Result<Self> {
+		let path = script_path(name);
+		let source = fs::read_to_string(&path).at(&path)?;
+		let table: Table = lua.load(&source).set_name(format!("@{}", path.display())).eval()?;
+		let requires = match optional::<_, Table>(&table, "requires", "requires")? {
 			Some(r) => r
 				.sequence_values::<String>()
 				.enumerate()
@@ -165,7 +169,7 @@ impl HandlerDef {
 			None => Vec::new(),
 		};
 
-		let options = match optional::<_, Table>(table, "options", "options")? {
+		let options = match optional::<_, Table>(&table, "options", "options")? {
 			Some(options) => options
 				.pairs::<String, Table>()
 				.map(|entry| {
@@ -176,8 +180,8 @@ impl HandlerDef {
 			None => Vec::new(),
 		};
 
-		let latest = lua.create_registry_value(required::<_, Function>(table, "latest", "latest")?)?;
-		let install = lua.create_registry_value(required::<_, Function>(table, "install", "install")?)?;
+		let latest = lua.create_registry_value(required::<_, Function>(&table, "latest", "latest")?)?;
+		let install = lua.create_registry_value(required::<_, Function>(&table, "install", "install")?)?;
 
 		Ok(Self {
 			name: name.to_owned(),
