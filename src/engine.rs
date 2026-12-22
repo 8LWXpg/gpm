@@ -2,6 +2,7 @@
 //! and runs its `latest` / `install` functions.
 
 mod api;
+pub mod completion;
 mod ctx;
 mod handlers;
 mod runtime;
@@ -21,8 +22,7 @@ use crate::config::package::OptionMap;
 use crate::engine::handlers::HandlerDef;
 use crate::error::{Error, IoResultExt, Kind, Result};
 
-/// One handler script evaluated for one package run: its Lua state, the declarations
-/// and functions it loaded, and the context those functions receive.
+/// One loaded handler instance evaluated for one package run.
 pub struct Handler {
 	def: HandlerDef,
 	runtime: Runtime,

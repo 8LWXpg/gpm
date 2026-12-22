@@ -206,6 +206,15 @@ impl Store {
 	}
 }
 
+impl IntoIterator for Store {
+	type Item = (String, Package);
+	type IntoIter = std::collections::btree_map::IntoIter<String, Package>;
+
+	fn into_iter(self) -> Self::IntoIter {
+		self.manifest.packages.into_iter()
+	}
+}
+
 fn copy_dir_all(src: &Path, dst: &Path) -> io::Result<()> {
 	fs::create_dir_all(dst)?;
 	for entry in fs::read_dir(src)? {

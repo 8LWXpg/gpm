@@ -2,6 +2,7 @@ mod add;
 pub mod args;
 mod clone;
 mod complete;
+mod completion;
 mod handler;
 mod init;
 mod list;
@@ -36,5 +37,6 @@ pub fn dispatch(args: App) -> Result<()> {
 		TopCommand::Update(cmd) => update::update(cmd),
 		TopCommand::List(cmd) => list::list(cmd),
 		TopCommand::Complete(cmd) => complete::complete(cmd),
+		TopCommand::Completion(cmd) => completion::completion(cmd),
 	}
 }

@@ -1,5 +1,6 @@
 use std::fs::{self, File};
 use std::io::{ErrorKind, Write};
+use std::path::PathBuf;
 
 use crate::cli::args::{HandlerAddArgs, HandlerCommand, HandlerRemoveArgs};
 use crate::context::CTX;
@@ -47,15 +48,19 @@ fn handler_remove(args: HandlerRemoveArgs) -> Result<()> {
 	Ok(())
 }
 
-fn handler_list() -> Result<()> {
-	let lua = fs::read_dir(&CTX.handlers_dir).at(&CTX.handlers_dir)?.filter_map(|e| {
+pub fn get_handlers() -> Result<impl Iterator<Item = (String, PathBuf)>> {
+	Ok(fs::read_dir(&CTX.handlers_dir).at(&CTX.handlers_dir)?.filter_map(|e| {
 		let path = e.ok()?.path();
 		if path.extension()? != "lua" {
 			return None;
 		}
 		let name = path.file_stem()?.to_str()?.to_owned();
 		Some((name, path))
-	});
+	}))
+}
+
+fn handler_list() -> Result<()> {
+	let lua = get_handlers()?;
 	for (name, path) in lua {
 		info!("{} {} ({})", "handler".cyan(), name, path.display());
 	}

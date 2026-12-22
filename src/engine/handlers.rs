@@ -193,7 +193,7 @@ impl HandlerDef {
 	}
 
 	/// Build the clap command for this handler's declared options.
-	fn command(&self, base: Option<&OptionMap>) -> Result<Command> {
+	pub fn command(&self, base: Option<&OptionMap>) -> Result<Command> {
 		let usage = match base {
 			None => format!("--handler {} --", self.name),
 			Some(_) => "--".to_owned(),

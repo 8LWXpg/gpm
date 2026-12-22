@@ -1,6 +1,6 @@
 [package]
 name = "gpm"
-version = "0.6.1"
+version = "1.0.0"
 edition = "2024"
 rust-version = "1.88.0"
 description = "A fully customizable general purpose package manager "
@@ -15,8 +15,9 @@ pkg-fmt = "zip"
 disabled-strategies = ["quick-install", "compile"]
 
 [dependencies]
-clap = { version = "4.5.37", features = ["color", "derive", "string"] }
-dirs = "6.0.0"
+clap = { version = "4.6.10", features = ["color", "derive", "string"] }
+clap_complete = { version = "=4.6.12", features = ["unstable-dynamic"] }
+dirs = "7.0.0"
 glob = "0.3.4"
 mlua = { version = "0.12.3", features = ["lua55", "serialize", "vendored"] }
 owo-colors = "4.4.2"

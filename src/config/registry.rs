@@ -92,3 +92,12 @@ impl Registry {
 		self.stores.iter()
 	}
 }
+
+impl IntoIterator for Registry {
+	type Item = (String, PathBuf);
+	type IntoIter = std::collections::btree_map::IntoIter<String, PathBuf>;
+
+	fn into_iter(self) -> Self::IntoIter {
+		self.stores.into_iter()
+	}
+}

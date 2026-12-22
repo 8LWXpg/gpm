@@ -1,10 +1,11 @@
 use std::path::PathBuf;
 
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum, ValueHint};
+use clap_complete::engine::ArgValueCandidates;
 
-use super::styles;
+use super::{complete, styles};
 
-#[derive(Debug, Parser)]
+#[derive(Parser)]
 #[command(
     about,
 	version,
@@ -16,7 +17,7 @@ pub struct App {
 	pub command: TopCommand,
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Subcommand)]
 pub enum TopCommand {
 	/// Create the directories gpm needs
 	#[clap(visible_alias = "i")]
@@ -56,13 +57,17 @@ pub enum TopCommand {
 	List(ListArgs),
 
 	/// Print completion candidates for a partial command line
+	#[command(hide = true)]
 	Complete(CompleteArgs),
+
+	/// Prints shell completion
+	Completion(CompletionArgs),
 }
 
-#[derive(Debug, Args)]
+#[derive(Args)]
 pub struct InitArgs {}
 
-#[derive(Debug, Subcommand)]
+#[derive(Subcommand)]
 pub enum StoreCommand {
 	/// Create a store
 	#[clap(visible_alias = "a")]
@@ -79,24 +84,24 @@ pub enum StoreCommand {
 	List,
 }
 
-#[derive(Debug, Args)]
+#[derive(Args)]
 pub struct StoreAddArgs {
 	/// Store name
 	pub name: String,
 
 	/// Store directory [default: <home>/stores/<NAME>]
-	#[clap(short, long)]
+	#[clap(short, long, value_hint = ValueHint::DirPath)]
 	pub path: Option<PathBuf>,
 }
 
-#[derive(Debug, Args)]
+#[derive(Args)]
 pub struct StoreRemoveArgs {
 	/// Store names
-	#[clap(num_args = 1..)]
+	#[clap(num_args = 1.., add = ArgValueCandidates::new(complete::stores))]
 	pub names: Vec<String>,
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Subcommand)]
 pub enum HandlerCommand {
 	/// Create a handler from the template
 	#[clap(visible_alias = "a")]
@@ -113,30 +118,30 @@ pub enum HandlerCommand {
 	List,
 }
 
-#[derive(Debug, Args)]
+#[derive(Args)]
 pub struct HandlerAddArgs {
 	/// Handler name; creates <home>/handlers/<NAME>.lua
 	pub name: String,
 }
 
-#[derive(Debug, Args)]
+#[derive(Args)]
 pub struct HandlerRemoveArgs {
 	/// Handler names
-	#[clap(num_args = 1..)]
+	#[clap(num_args = 1.., add = ArgValueCandidates::new(complete::handlers))]
 	pub names: Vec<String>,
 }
 
-#[derive(Debug, Args)]
+#[derive(Args)]
 pub struct AddArgs {
 	/// Package id (the file/folder name inside the store)
 	pub id: String,
 
 	/// Package handler
-	#[clap(short = 'H', long)]
+	#[clap(short = 'H', long, add = ArgValueCandidates::new(complete::handlers))]
 	pub handler: String,
 
 	/// Store to add to
-	#[clap(short, long)]
+	#[clap(short, long, add = ArgValueCandidates::new(complete::stores))]
 	pub store: String,
 
 	/// Handler-specific options after `--`
@@ -144,39 +149,40 @@ pub struct AddArgs {
 	pub options: Vec<String>,
 }
 
-#[derive(Debug, Args)]
+#[derive(Args)]
 pub struct RemoveArgs {
 	/// Package ids
-	#[clap(num_args = 1..)]
+	#[clap(required = true)]
 	pub ids: Vec<String>,
 
 	/// Store to remove from
-	#[clap(short, long)]
+	#[clap(short, long, add = ArgValueCandidates::new(complete::stores))]
 	pub store: String,
 }
 
-#[derive(Debug, Args)]
+#[derive(Args)]
 pub struct CloneArgs {
 	/// Package ids
-	#[clap(num_args = 1..)]
+	#[clap(required = true)]
 	pub ids: Vec<String>,
 
 	/// Store to clone from
-	#[clap(short, long)]
+	#[clap(short, long, add = ArgValueCandidates::new(complete::stores))]
 	pub store: String,
 
-	/// Destination directory [default: current directory]
-	#[clap(short, long)]
+	/// Destination directory [default: .]
+	#[clap(short, long, value_hint = ValueHint::DirPath)]
 	pub path: Option<PathBuf>,
 }
 
-#[derive(Debug, Args)]
+#[derive(Args)]
 pub struct UpdateArgs {
 	/// Package ids; with none and without `--all`, only check for updates
+	#[clap(num_args = 1..)]
 	pub ids: Vec<String>,
 
 	/// Store to use
-	#[clap(short, long)]
+	#[clap(short, long, add = ArgValueCandidates::new(complete::stores))]
 	pub store: String,
 
 	/// Update every outdated package
@@ -188,16 +194,32 @@ pub struct UpdateArgs {
 	pub options: Vec<String>,
 }
 
-#[derive(Debug, Args)]
+#[derive(Args)]
 pub struct ListArgs {
 	/// Store to list
-	#[clap(short, long)]
+	#[clap(short, long, add = ArgValueCandidates::new(complete::stores))]
 	pub store: String,
 }
 
-#[derive(Debug, Args)]
+#[derive(Args)]
 pub struct CompleteArgs {
-	/// Words typed so far
-	#[clap(trailing_var_arg = true, allow_hyphen_values = true)]
-	pub line: Vec<String>,
+	/// Word under the cursor
+	#[arg(long, allow_hyphen_values = true)]
+	pub current: String,
+	/// Words before it, including the binary name
+	#[arg(last = true)]
+	pub words: Vec<String>,
+}
+
+#[derive(Args)]
+pub struct CompletionArgs {
+	pub shell: Shell,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum Shell {
+	Powershell,
+	Bash,
+	Zsh,
+	Fish,
 }

@@ -23,10 +23,11 @@ fn main() -> ExitCode {
 		Err(e) => {
 			if let crate::error::Kind::Clap(err) = &e.kind {
 				let _ = err.print();
-				return ExitCode::from(err.exit_code() as u8);
+				ExitCode::from(err.exit_code() as u8)
+			} else {
+				error!("{e}");
+				ExitCode::FAILURE
 			}
-			error!("{e}");
-			ExitCode::FAILURE
 		}
 	}
 }
