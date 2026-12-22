@@ -6,7 +6,7 @@ return {
 		asset = { "linux.tar.gz", help = "release asset" },
 		flag = { true, help = "toggle" },
 		count = { 3, help = "how many" },
-		path = { "", path = true, help = "source path" },
+		path = { "source.txt", path = true, help = "source path" },
 	},
 	latest = function(_)
 		return "1"

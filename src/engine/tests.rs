@@ -92,7 +92,7 @@ fn parse_options_from_cli() {
 	for args in [&["--nope"][..], &["--repo"][..], &["--count", "x"][..]] {
 		let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
 		let err = def.resolve_options(lua, &args, None).unwrap_err();
-		assert!(matches!(err.kind, Kind::Invalid(_)));
+		assert!(matches!(err.kind, Kind::Clap(_)));
 	}
 }
 
@@ -102,7 +102,8 @@ fn resolve_options_applies_path_defaults_and_keeps_stored() {
 	let handler = Handler::load("stored", "x", &[], None).unwrap();
 	let lua = &handler.runtime.lua;
 	let def = &handler.def;
-	let base = OptionMap::from([("out".into(), text("/stored"))]);
+	let stored = if cfg!(windows) { r"C:\stored" } else { "/stored" };
+	let base = OptionMap::from([("out".into(), text(stored))]);
 
 	in_dir(|| {
 		let cwd = std::env::current_dir().unwrap();
@@ -113,7 +114,7 @@ fn resolve_options_applies_path_defaults_and_keeps_stored() {
 		);
 
 		let parsed = def.resolve_options(lua, &[], Some(&base)).unwrap();
-		assert_eq!(parsed["out"].as_string().unwrap().to_string_lossy(), "/stored");
+		assert_eq!(parsed["out"].as_string().unwrap().to_string_lossy(), stored);
 
 		let parsed = def
 			.resolve_options(lua, &["--out".into(), "sub".into()], Some(&base))
@@ -123,9 +124,6 @@ fn resolve_options_applies_path_defaults_and_keeps_stored() {
 			cwd.join("sub").to_string_lossy()
 		);
 	});
-
-	let err = def.resolve_options(lua, &[], Some(&OptionMap::new())).unwrap_err();
-	assert!(matches!(err.kind, Kind::Invalid(_)));
 }
 
 #[test]
@@ -160,21 +158,6 @@ fn update_installs_only_when_version_changes() {
 
 		assert_eq!(package.latest("pkg", &store.path).unwrap(), "2");
 		assert!(!package.update("pkg", &store.path, &[]).unwrap());
-	});
-}
-
-#[test]
-fn update_requires_stored_declared_options() {
-	in_dir(|| {
-		let store = ScopeDir::create(&ctx().home).unwrap();
-		let mut package = Package {
-			handler: "update".into(),
-			version: "1".into(),
-			options: OptionMap::new(),
-		};
-
-		let err = package.update("pkg", &store.path, &[]).unwrap_err();
-		assert!(matches!(err.kind, Kind::Invalid(_)), "{err:?}");
 	});
 }
 

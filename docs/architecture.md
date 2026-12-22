@@ -119,9 +119,10 @@ return {
 - Each option is `name = { default, path?, help }`. The type of `default` is the option's type
   (string, integer, number, or boolean); a boolean is a flag and takes no value on the command
   line. `path = true` (string options only) resolves the value against the caller's cwd before
-  the host switches into the scoped dir. Options not passed on the command line keep their
-  defaults, so `ctx.options` always has every declared name. The parsed values are stored in the
-  manifest as plain TOML values.
+  the host switches into the scoped dir. The host builds a clap `Command` from these declarations;
+  command line values override stored values, which override handler defaults, so `ctx.options`
+  always has every declared name. The parsed values are stored in the manifest as plain TOML
+  values.
 - Runtime is Lua 5.5. Handlers are trusted code; there is no sandbox.
 
 ## Lifecycle

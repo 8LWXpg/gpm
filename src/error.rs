@@ -15,6 +15,8 @@ pub enum Kind {
 	Exists,
 	#[error("{0}")]
 	Invalid(String),
+	#[error("{0}")]
+	Clap(clap::Error),
 	#[error("toml: {0}")]
 	Toml(String),
 	#[error("lua {0}")]

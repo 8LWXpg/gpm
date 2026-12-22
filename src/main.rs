@@ -21,6 +21,10 @@ fn main() -> ExitCode {
 	match cli::dispatch(App::parse()) {
 		Ok(()) => ExitCode::SUCCESS,
 		Err(e) => {
+			if let crate::error::Kind::Clap(err) = &e.kind {
+				let _ = err.print();
+				return ExitCode::from(err.exit_code() as u8);
+			}
 			error!("{e}");
 			ExitCode::FAILURE
 		}

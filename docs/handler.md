@@ -75,9 +75,9 @@ Each option is `name = { default, path?, help }`.
 - `path = true` resolves a string value against the caller's cwd.
 - `path` is for string options only.
 - `help` is the option help text.
-- On the command line, pass `--<name> <value>`.
-- For `gpm add` and `gpm update`, pass handler options after `--`.
-- Options not passed keep their defaults.
+- On the command line, pass `--<name> <value>` or `--<name>=<value>`.
+- For `gpm add` and `gpm update`, pass handler options after `--`; `-- --help` prints the handler's options.
+- Option priority is command line, then stored values in `versions.toml`, then handler defaults.
 - `ctx.options` always has every declared name.
 - Stored options are plain TOML values in `versions.toml`.
 

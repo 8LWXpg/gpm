@@ -27,10 +27,12 @@ return {
 	-- Runs in the same temporary directory as `latest`. Return ONE path (file or
 	-- directory) relative to that directory; the host validates it and moves it
 	-- to `<store>/<ctx.name>`.
-	install = function(ctx, _version)
+	install = function(ctx, version)
 		---@cast ctx.options.path string
 		-- `latest` already validated `ctx.options.path`.
 		-- `gpm.fs.copy` copies the target into the temporary working directory.
-		return gpm.fs.copy(ctx.options.path)
+		local copied = gpm.fs.copy(ctx.options.path)
+		assert(gpm.fs.sha256(copied):sub(1, 12) == version, "source changed during install")
+		return copied
 	end,
 }

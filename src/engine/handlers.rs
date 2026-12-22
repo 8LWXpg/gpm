@@ -3,11 +3,13 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use clap::builder::{PathBufValueParser, TypedValueParser};
+use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
 use mlua::{FromLua, Function, IntoLua, Lua, LuaSerdeExt, RegistryKey, Table, Value};
 
 use crate::config::package::OptionMap;
 use crate::context::CTX;
-use crate::error::{IoResultExt, Kind, Result};
+use crate::error::{Kind, Result};
 
 /// Where handler `name` lives.
 pub fn script_path(name: &str) -> PathBuf {
@@ -31,6 +33,9 @@ impl OptionSpec {
 	/// Build one spec from its declaration table, `name = { default, path?, help }`.
 	fn from_table(name: String, option: &Table) -> Result<Self> {
 		let prefix = format!("options.{name}");
+		if name == "help" {
+			return Err(Kind::Lua(format!("{prefix}: reserved name")).into());
+		}
 		let default = required::<_, Value>(option, 1, &format!("{prefix}.default"))?;
 		if !matches!(
 			default,
@@ -55,50 +60,93 @@ impl OptionSpec {
 		})
 	}
 
-	/// Parses this option's value, consuming it from `args` if the option takes one.
-	///
-	/// Boolean options take no value and yield the negation of their default.
-	/// Other types consume the next argument and parse it to the default's type.
-	pub fn parse<'a>(&self, lua: &Lua, args: &mut impl Iterator<Item = &'a String>) -> Result<Value> {
-		let name = &self.name;
-		let bad =
-			|expected: &str, raw: &str| Kind::Invalid(format!("option '--{name}': expected {expected}, got '{raw}'"));
-
-		let value = if let Value::Boolean(b) = &self.default {
-			Value::Boolean(!b)
-		} else {
-			let raw = args
-				.next()
-				.ok_or_else(|| Kind::Invalid(format!("option '--{name}' expects a value")))?;
-			match &self.default {
-				Value::String(_) => Value::String(lua.create_string(raw)?),
-				Value::Integer(_) => Value::Integer(raw.parse().map_err(|_| bad("integer", raw))?),
-				Value::Number(_) => Value::Number(raw.parse().map_err(|_| bad("number", raw))?),
-				_ => unreachable!("default type is validated when the handler loads"),
-			}
+	/// Builds the clap argument, using the stored value as default when present.
+	fn arg(&self, base: Option<&OptionMap>) -> Result<Arg> {
+		let arg = Arg::new(&self.name).long(&self.name).help(&self.help);
+		let stored = base.and_then(|base| base.get(&self.name));
+		let mismatch = || {
+			Kind::Invalid(format!(
+				"option '--{}': stored value does not match the handler's declared type",
+				self.name
+			))
 		};
-		self.finish(lua, value)
-	}
 
-	/// Resolves path options to absolute paths against the cwd; an empty path stays empty.
-	fn finish(&self, lua: &Lua, value: Value) -> Result<Value> {
-		match value {
-			Value::String(s) if self.path && !s.as_bytes().is_empty() => {
-				let raw = s.to_str()?;
-				let path = std::path::absolute(&*raw).at(&*raw)?;
-				Ok(Value::String(lua.create_string(path.as_os_str().as_encoded_bytes())?))
+		let arg = match &self.default {
+			Value::Boolean(default) => {
+				let default = match stored {
+					Some(toml::Value::Boolean(b)) => *b,
+					Some(_) => return Err(mismatch().into()),
+					None => *default,
+				};
+				arg.action(if default {
+					ArgAction::SetFalse
+				} else {
+					ArgAction::SetTrue
+				})
 			}
-			value => Ok(value),
-		}
+			Value::String(default) => {
+				let default = match stored {
+					Some(toml::Value::String(s)) => s.clone(),
+					Some(_) => return Err(mismatch().into()),
+					None => default.to_str()?.to_string(),
+				};
+				let arg = if self.path {
+					arg.value_parser(PathBufValueParser::new().try_map(std::path::absolute))
+				} else {
+					arg.value_parser(value_parser!(String))
+				};
+				arg.default_value(default)
+			}
+			Value::Integer(default) => {
+				let default = match stored {
+					Some(toml::Value::Integer(i)) => *i,
+					Some(_) => return Err(mismatch().into()),
+					None => *default,
+				};
+				arg.value_parser(value_parser!(i64))
+					.allow_negative_numbers(true)
+					.default_value(default.to_string())
+			}
+			Value::Number(default) => {
+				let default = match stored {
+					Some(toml::Value::Float(f)) => *f,
+					Some(_) => return Err(mismatch().into()),
+					None => *default,
+				};
+				arg.value_parser(value_parser!(f64))
+					.allow_negative_numbers(true)
+					.default_value(default.to_string())
+			}
+			_ => unreachable!("default type is validated when the handler loads"),
+		};
+		Ok(arg)
 	}
 
-	fn default_value(&self, lua: &Lua) -> Result<Value> {
-		self.finish(lua, self.default.clone())
+	/// Reads the resolved option value from clap's matches.
+	fn value(&self, lua: &Lua, matches: &ArgMatches) -> Result<Value> {
+		let name = &self.name;
+		let missing = || Kind::Lua(format!("options.{name}: missing from parsed arguments"));
+		let value = match &self.default {
+			Value::Boolean(_) => Value::Boolean(matches.get_flag(name)),
+			Value::String(_) if self.path => {
+				let path = matches.get_one::<PathBuf>(name).ok_or_else(missing)?;
+				Value::String(lua.create_string(path.as_os_str().as_encoded_bytes())?)
+			}
+			Value::String(_) => {
+				let s = matches.get_one::<String>(name).ok_or_else(missing)?;
+				Value::String(lua.create_string(s)?)
+			}
+			Value::Integer(_) => Value::Integer(*matches.get_one::<i64>(name).ok_or_else(missing)?),
+			Value::Number(_) => Value::Number(*matches.get_one::<f64>(name).ok_or_else(missing)?),
+			_ => unreachable!("default type is validated when the handler loads"),
+		};
+		Ok(value)
 	}
 }
 
 /// A handler script: the declarations the host reads and the functions it calls.
 pub struct HandlerDef {
+	pub name: String,
 	pub requires: Vec<String>,
 	pub options: Vec<OptionSpec>,
 	pub latest: RegistryKey,
@@ -107,7 +155,7 @@ pub struct HandlerDef {
 
 impl HandlerDef {
 	/// Read `requires`, `options`, `latest` and `install` from a loaded handler table.
-	pub fn from_table(lua: &Lua, table: &Table) -> Result<Self> {
+	pub fn from_table(name: &str, lua: &Lua, table: &Table) -> Result<Self> {
 		let requires = match optional::<_, Table>(table, "requires", "requires")? {
 			Some(r) => r
 				.sequence_values::<String>()
@@ -132,6 +180,7 @@ impl HandlerDef {
 		let install = lua.create_registry_value(required::<_, Function>(table, "install", "install")?)?;
 
 		Ok(Self {
+			name: name.to_owned(),
 			latest,
 			install,
 			requires,
@@ -139,43 +188,41 @@ impl HandlerDef {
 		})
 	}
 
-	/// Parse CLI overrides over `base`: `None` applies defaults, `Some` requires every
-	/// declared name and leaves stored values untouched.
+	/// Build the clap command for this handler's declared options.
+	fn command(&self, base: Option<&OptionMap>) -> Result<Command> {
+		let usage = match base {
+			None => format!("--handler {} --", self.name),
+			Some(_) => "--".to_owned(),
+		};
+		let mut command = Command::new(&self.name)
+			.bin_name(usage)
+			.no_binary_name(true)
+			.styles(crate::cli::styles());
+		for spec in &self.options {
+			command = command.arg(spec.arg(base)?);
+		}
+		Ok(command)
+	}
+
+	/// Parse CLI overrides over `base`: `None` applies handler defaults, `Some` uses
+	/// stored values as defaults, with CLI arguments taking precedence.
 	pub fn resolve_options(
 		&self,
 		lua: &Lua,
 		args: &[String],
 		base: Option<&OptionMap>,
 	) -> Result<HashMap<String, Value>> {
+		let matches = self.command(base)?.try_get_matches_from(args).map_err(Kind::Clap)?;
+
 		let mut options = match base {
 			Some(base) => base
 				.iter()
-				.map(|(name, value)| Ok((name.clone(), lua.to_value(value)?)))
+				.map(|(name, value)| Ok((name.clone(), lua.to_value(&value)?)))
 				.collect::<mlua::Result<HashMap<_, _>>>()?,
-			None => self
-				.options
-				.iter()
-				.map(|o| Ok((o.name.clone(), o.default_value(lua)?)))
-				.collect::<Result<HashMap<_, _>>>()?,
+			None => HashMap::new(),
 		};
-
-		let mut args = args.iter();
-		while let Some(arg) = args.next() {
-			let Some(name) = arg.strip_prefix("--") else {
-				return Err(Kind::Invalid(format!("expected '--<name>', got '{arg}'")).into());
-			};
-			let spec = self
-				.options
-				.iter()
-				.find(|o| o.name == name)
-				.ok_or_else(|| Kind::Invalid(format!("unknown option '--{name}'")))?;
-			options.insert(spec.name.clone(), spec.parse(lua, &mut args)?);
-		}
-
-		if base.is_some()
-			&& let Some(spec) = self.options.iter().find(|s| !options.contains_key(&s.name))
-		{
-			return Err(Kind::Invalid(format!("missing option '{}' (pass --{} <value>)", spec.name, spec.name)).into());
+		for spec in &self.options {
+			options.insert(spec.name.clone(), spec.value(lua, &matches)?);
 		}
 
 		Ok(options)

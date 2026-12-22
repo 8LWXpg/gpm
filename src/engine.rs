@@ -42,7 +42,7 @@ impl Handler {
 		let runtime = Runtime::new()?;
 		let lua = &runtime.lua;
 		let table: Table = lua.load(&source).set_name(format!("@{}", path.display())).eval()?;
-		let def = HandlerDef::from_table(lua, &table)?;
+		let def = HandlerDef::from_table(name, lua, &table)?;
 		let options = def.resolve_options(lua, args, base)?;
 
 		Ok(Self {
