@@ -106,8 +106,8 @@ Everything lives on the global `gpm` table.
 
 - `gpm.fs.find(glob)`: return the first match under the working directory, sorted. Raises if none.
 - `gpm.fs.exists(path)`: return true if the path exists.
-- `gpm.fs.sha256(path)`: return the lowercase hex SHA-256.
-- `gpm.fs.copy(src, dst?)`: copy a file or directory. `dst` defaults to `./<src file name>`. Return `dst`.
+- `gpm.fs.sha256(path)`: return the lowercase hex SHA-256 of a file, directory, or symlink. Directories hash their sorted entries; symlinks hash their target path without following it, and relative targets print a warning.
+- `gpm.fs.copy(src, dst?)`: copy a file, directory, or symlink, preserving symlinks. `dst` defaults to `./<src file name>`. Return `dst`.
 
 ### `gpm.sh`
 

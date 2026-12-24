@@ -9,7 +9,7 @@ return {
 	options = {
 		-- Index 1 is the default value; `path = true` resolves string values
 		-- against the caller's working directory.
-		path = { "", path = true, help = "local file to install" },
+		path = { "", path = true, help = "local file or directory to install" },
 	},
 
 	-- Checks whether an update is available; ALWAYS runs before `install`.

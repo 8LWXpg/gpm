@@ -45,8 +45,8 @@
 ---@class gpm.Fs
 ---@field find fun(glob: string): string Returns the first match in alphabatical order under the working directory; raises if none match.
 ---@field exists fun(path: string): boolean Returns whether `path` exists.
----@field sha256 fun(path: string): string Returns the lowercase hex SHA-256 digest of `path`.
----@field copy fun(src: string, dst?: string): string Copies a file or directory; `dst` defaults to `./<basename(src)>` and is returned.
+---@field sha256 fun(path: string): string Returns the lowercase hex SHA-256 digest of a file, directory, or symlink; symlinks hash their target without following it.
+---@field copy fun(src: string, dst?: string): string Copies a file, directory, or symlink, preserving symlinks; `dst` defaults to `./<basename(src)>` and is returned.
 
 ---@class gpm.Host
 ---@field http gpm.Http
