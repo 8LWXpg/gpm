@@ -145,6 +145,7 @@ Arguments:
 Options:
   -s, --store <STORE>  Store to clone from
   -p, --path <PATH>    Destination directory [default: current directory]
+      --rename <NAME>  Save the clone under this name instead of the package id
   -h, --help           Print help
 ```
 
@@ -152,6 +153,7 @@ Example:
 
 ```shell
 gpm clone mytool -s tools -p ./out
+gpm clone mytool -s tools --rename othertool
 ```
 
 ### `update`

@@ -136,11 +136,11 @@ impl Store {
 		Ok(true)
 	}
 
-	fn clone(&self, id: &str, dir: &Path) -> Result<()> {
+	fn clone(&self, id: &str, dir: &Path, name: Option<&str>) -> Result<()> {
 		Manifest::check_id(id)?;
 		let package = self.manifest.get(id)?;
 		let from = self.path.join(id);
-		let to = dir.join(id);
+		let to = dir.join(name.unwrap_or(id));
 		if to.exists() {
 			return Err(Kind::Exists.into());
 		}
@@ -155,10 +155,10 @@ impl Store {
 	}
 
 	/// Clone packages to `dir`, or the cwd; errors are printed and skipped.
-	pub fn clones(&self, ids: &[String], dir: Option<PathBuf>) {
+	pub fn clones(&self, ids: &[String], dir: Option<PathBuf>, rename: Option<&str>) {
 		let dir = dir.unwrap_or_else(|| PathBuf::from("."));
 		for id in ids {
-			if let Err(e) = self.clone(id, &dir).context(|| format!("package {id}")) {
+			if let Err(e) = self.clone(id, &dir, rename).context(|| format!("package {id}")) {
 				error!("{e}");
 			}
 		}
@@ -244,6 +244,29 @@ mod tests {
 		assert!(store.remove_all().unwrap());
 		assert!(!Manifest::path(&dir).exists());
 		assert_eq!(fs::read(dir.join("user.txt")).unwrap(), b"keep");
+	}
+
+	#[test]
+	fn clone_uses_rename() {
+		let dir = ctx().home.join("store-rename");
+		let mut manifest = Manifest::default();
+		manifest.packages.insert(
+			"pkg".into(),
+			Package {
+				handler: "x".into(),
+				version: "1".into(),
+				options: Default::default(),
+			},
+		);
+		fs::create_dir_all(dir.join("pkg")).unwrap();
+		fs::write(dir.join("pkg/a.txt"), "x").unwrap();
+		manifest.save(&dir).unwrap();
+
+		let store = Store::open("rename".into(), dir).unwrap();
+		let out = ctx().home.join("out-rename");
+		store.clone("pkg", &out, Some("other")).unwrap();
+		assert!(out.join("other/a.txt").exists());
+		assert!(!out.join("pkg").exists());
 	}
 
 	#[test]

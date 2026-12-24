@@ -250,14 +250,15 @@ gpm store   add <name> [-p <path>] | remove <names>... | list
 gpm handler add <name> | remove <names>... | list
 gpm add <id> --handler <handler> --store <store> [-- handler options...]
 gpm remove <ids>... --store <store>
-gpm clone <ids>... --store <store> [-p <path>]
+gpm clone <ids>... --store <store> [-p <path>] [--rename <name>]
 gpm update [ids...] --store <store> [--all] [-- handler options...]
 gpm list --store <store>
 gpm complete [words...]         (not implemented)
 ```
 
 `--store` (`-s`) is required on `add`, `remove`, `clone`, `update`, and `list`. `add` also requires
-`-H`. `clone` takes `-p` for the destination.
+`-H`. `clone` takes `-p` for the destination and `--rename` for a different filename
+(single id only).
 
 Handler options are `--<name> <value>`. A boolean flag takes no value. Options are parsed against
 the handler's declaration. A `path` option resolves against the caller's cwd. `add` and `update`

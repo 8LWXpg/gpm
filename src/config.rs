@@ -1,6 +1,6 @@
 //! On-disk TOML models. Only `store` and the `store list` command touch these directly.
 
-mod manifest;
+pub(crate) mod manifest;
 pub mod package;
 pub mod registry;
 mod store;
