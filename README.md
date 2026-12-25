@@ -47,7 +47,7 @@ cargo binstall --git https://github.com/8LWXpg/gpm gpm
 cargo install --git https://github.com/8LWXpg/gpm.git
 ```
 
-## Quick Start
+## Quick Start - Managing Local Packages
 
 ### 1. Initialize `gpm`
 
@@ -55,21 +55,21 @@ cargo install --git https://github.com/8LWXpg/gpm.git
 gpm init
 ```
 
-### 2. Add a Store
+### 2. Add Store `my-store`
 
 ```shell
-gpm store add <NAME>
+gpm store add my-store
 ```
 
-Stores are created in `~/.gpm/stores/<NAME>` by default. Pass `-p <PATH>` to specify a different directory. See the [store documentation](./docs/store.md) for more details.
+Stores are created in `~/.gpm/stores/my-store` by default. Pass `-p <PATH>` to specify a different directory. See the [store documentation](./docs/store.md) for more details.
 
-### 3. Add a Package Handler
+### 3. Add Package Handler `local`
 
 ```shell
-gpm handler add <NAME>
+gpm handler add local
 ```
 
-This generates `~/.gpm/handlers/<NAME>.lua` from the [default template](./assets/handler_template.lua), which treats a local file or folder as the package source. See the [handler documentation](./docs/handler.md) for the full handler API.
+This generates `~/.gpm/handlers/local.lua` from the [default template](./assets/handler_template.lua), which treats a local file or folder as the package source. See the [handler documentation](./docs/handler.md) for how to write a handler and full handler API.
 
 ### 4. Add and Clone a Package
 
@@ -82,13 +82,13 @@ Pass handler-specific options after `--` using `--<name> <value>`. Boolean optio
 For example, using the default handler:
 
 ```shell
-gpm add -s <STORE> <ID> -H <HANDLER> -- --path <PATH>
+gpm add -s my-store my-file -H local -- --path my-file
 ```
 
 Once added, clone the package into your current working directory:
 
 ```shell
-gpm clone -s <STORE> <ID>
+gpm clone -s my-store my-file
 ```
 
 ### 5. Manage Packages
@@ -105,12 +105,28 @@ gpm update -s <STORE> --all
 gpm remove -s <STORE> <ID>
 
 # Clone a package into a specific directory
-gpm clone <ID> -s <STORE> -p <DIR>
+gpm clone <ID> -s <STORE> -d <DIR>
+```
+
+## Shell Completion
+
+Shell completion significantly improves the CLI experience by completing:
+
+- Store names
+- Handler names
+- Package names
+- Handler options
+
+To enable it, add the output of the following command to your shell profile:
+
+```shell
+gpm completion <SHELL>
 ```
 
 ## Documentation
 
 - [Commands](./docs/commands.md)
 - [Store](./docs/store.md)
+- [Package](./docs/package.md)
 - [Handler](./docs/handler.md)
-- [Architecture](./docs/architecture.md)
+- [Architecture](./docs/architecture.md) - for development.

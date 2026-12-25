@@ -2,20 +2,85 @@
 
 Manage package handlers.
 
-## What Is a Package Handler?
+A package handler is a Lua 5.5 script that knows how to resolve, download, and unpack one kind of package. Handlers live at `~/.gpm/handlers/<NAME>.lua`.
 
-A package handler is a Lua 5.5 script.
-It knows how to resolve, download, and unpack one kind of package.
+Run `gpm handler add <NAME>` to scaffold a new handler from the template, or create the file manually.
 
-Handlers live at `~/.gpm/handlers/<NAME>.lua`.
+## Quick Start
 
-Run `gpm handler add <NAME>` to create one from the template.
+1. Scaffold a new handler:
 
-Handlers are trusted code. There is no sandbox.
+```sh
+gpm handler add <NAME>
+```
+
+2. Open `~/.gpm/handlers/<NAME>.lua` in an editor with Lua LSP support ([`emmylua-analyzer-rust`](https://github.com/EmmyLuaLs/emmylua-analyzer-rust) recommended, [`lua-language-server`](https://github.com/LuaLS/lua-language-server) also works).
+
+3. Follow the inline comments in the template and rely on the generated type definitions (`~/.gpm/lib/meta.lua`, written by `gpm init`) for autocomplete, signatures, and docs. They cover everything you need to write a handler.
+
+## Commands
+
+```
+Usage: gpm handler <COMMAND>
+
+Commands:
+  add     Create a handler from the template [alias: a]
+  remove  Remove handlers and delete their scripts [alias: r]
+  list    List all handlers [alias: l]
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+```
+
+### `add`
+
+Create `~/.gpm/handlers/<NAME>.lua` from the template. Errors if the handler already exists.
+
+```
+
+Usage: gpm handler add 
+
+Arguments:
+  Handler name; creates /handlers/.lua
+
+Options:
+-h, --help  Print help
+
+```
+
+### `remove`
+
+Remove handler scripts, space separated. Reports an error for missing handlers.
+
+```
+
+Usage: gpm handler remove [NAMES]...
+
+Arguments:
+[NAMES]...  Handler names
+
+Options:
+-h, --help  Print help
+
+```
+
+### `list`
+
+List all handlers in `~/.gpm/handlers/`.
+
+```
+
+Usage: gpm handler list
+
+Options:
+-h, --help  Print help
+
+```
 
 ## Handler Contract
 
-A handler returns a table:
+A handler returns a table matching `gpm.Handler`:
 
 ```lua
 ---@type gpm.Handler
@@ -37,49 +102,36 @@ return {
 }
 ```
 
-- `requires`: optional list of external tools that checked for existence before each run.
-- `options`: optional table of command-line options.
-- `latest(ctx)`: return the newest version string.
-- `install(ctx, version)`: return one relative path to a file or folder.
+- `requires`: optional list of external CLI tools checked before running `latest` and `install`. `gpm.sh.<tool>` still works if omitted, but declaring tools here fails fast with a clearer error than failing mid-run.
+- `options`: optional table of command-line options passed after `--`.
+- `latest(ctx)`: returns the newest version string. Versions are opaque strings; the host detects updates via plain inequality against the installed version.
+- `install(ctx, version)`: returns one path (file or directory) relative to the temporary working directory.
 
-Fields on `ctx`:
+### Context (`ctx`)
 
 - `ctx.name`: package id.
-- `ctx.options`: option values by name, with defaults applied.
+- `ctx.options`: option values by name, with defaults applied. Every declared option name is always present.
 - `ctx.platform.os`: `linux`, `windows`, or `macos`.
-- `ctx.platform.arch`: e.g. `x86_64`, `aarch64`.
+- `ctx.platform.arch`: `x86_64`, `aarch64`.
 
-The host compares `latest` with the installed version by plain inequality.
-Versions are opaque strings.
+### Lifecycle & Working Directory
 
-### Working Directory
-
-- `latest` and `install` for one package run in the same temporary directory.
-- That directory is the working directory.
-- Relative paths and `gpm.sh` refer to it.
-- `install` always runs after `latest`.
-- `install` can use files `latest` left behind.
-- `install` returns one relative path.
-- The host checks the path stays inside the working directory.
-- The host renames the result to `<store>/<id>`.
-- Handlers never touch the store, the manifest, or the registry.
-- The script is loaded for each package run. Top-level code runs on load.
+- The script is loaded fresh for each package run; top-level code runs on load.
+- `latest` always runs before `install` in the same per-package temporary directory, which is deleted after the run.
+- Relative paths and `gpm.sh` commands execute inside that temporary directory. `install` can reuse files written by `latest` and rely on validation already performed by `latest`.
+- `install` returns one relative path. The host verifies it stays inside the temporary directory and moves it to `<store>/<ctx.name>`.
+- Handlers never touch the store, manifest, or registry.
 
 ### Options
 
-Each option is `name = { default, path?, help }`.
+Each option is declared as `name = { default, path?, help }`:
 
-- The type of `default` is the option type: string, integer, number, or boolean.
-- A boolean option is a flag. It takes no value on the command line.
-- Passing a boolean flag toggles its default.
-- `path = true` resolves a string value against the caller's cwd.
-- `path` is for string options only.
-- `help` is the option help text.
-- On the command line, pass `--<name> <value>` or `--<name>=<value>`.
-- For `gpm add` and `gpm update`, pass handler options after `--`; `-- --help` prints the handler's options.
-- Option priority is command line, then stored values in `versions.toml`, then handler defaults.
-- `ctx.options` always has every declared name.
-- Stored options are plain TOML values in `versions.toml`.
+- Index `1` is the default value, and its Lua type defines the option type (`string`, `integer`, `number`, or `boolean`).
+- Boolean options are flags: they take no value and toggle their default when passed.
+- `path = true` (string options only) resolves the value against the caller's working directory—not the handler's temporary directory.
+- `help` provides the help text shown in `--help`.
+- Pass options as `--<name> <value>` or `--<name>=<value>`. For `gpm add` and `gpm update`, pass handler options after `--` (`-- --help` prints the handler's options).
+- Priority order: command line → stored values in `versions.toml` → handler defaults. Stored options are plain TOML values.
 
 ## Host API
 
@@ -89,33 +141,26 @@ Everything lives on the global `gpm` table.
 
 - `gpm.http.get_json(url)`: parse the response body as JSON. Non-2xx raises.
 - `gpm.http.get_text(url)`: return the response body as text. Non-2xx raises.
-- `gpm.http.redirect(url)`: return the first `Location` header, or nil. Does not follow.
-- `gpm.http.download(url, name?)`: write the response body to `name` and return `name`. `name` defaults to the `Content-Disposition` filename; raise if it is absent.
+- `gpm.http.redirect(url)`: return the first `Location` header, or `nil`. Does not follow redirects.
+- `gpm.http.download(url, name?)`: write the response body to `name` and return `name`. Defaults to the `Content-Disposition` filename; raises if absent.
 
 ### `gpm.json`
 
-- `gpm.json.decode(text)`: parse a JSON string into Lua values.
-- JSON objects become tables, arrays become sequence tables, and `null` becomes `nil`.
-- Invalid JSON raises.
-- `gpm.json.encode(value)`: encode a Lua value as a compact JSON string.
-- Tables with consecutive integer keys become arrays; other tables become objects; empty tables become `{}`.
-- Mixed tables (array and non-integer keys), functions/userdata, and reference cycles raise.
-- Object key order is not guaranteed.
+- `gpm.json.decode(text)`: parse a JSON string into Lua values. Objects become tables, arrays become sequence tables, and `null` becomes `nil`. Invalid JSON raises.
+- `gpm.json.encode(value)`: encode a Lua value as a compact JSON string. Consecutive integer keys become arrays; other tables become objects; empty tables become `{}`. Mixed tables, functions/userdata, and reference cycles raise. Object key order is not guaranteed.
 
 ### `gpm.fs`
 
 - `gpm.fs.find(glob)`: return the first match under the working directory, sorted. Raises if none.
-- `gpm.fs.exists(path)`: return true if the path exists.
-- `gpm.fs.sha256(path)`: return the lowercase hex SHA-256 of a file, directory, or symlink. Directories hash their sorted entries; symlinks hash their target path without following it, and relative targets print a warning.
-- `gpm.fs.copy(src, dst?)`: copy a file, directory, or symlink, preserving symlinks. `dst` defaults to `./<src file name>`. Return `dst`.
+- `gpm.fs.exists(path)`: return `true` if the path exists.
+- `gpm.fs.sha256(path)`: return the lowercase hex SHA-256 of a file, directory, or symlink. Directories hash their sorted entries; symlinks hash their target path without following it.
+- `gpm.fs.copy(src, dst?)`: copy a file, directory, or symlink, preserving symlinks. `dst` defaults to `./<src file name>`. Returns `dst`.
 
 ### `gpm.sh`
 
-- `gpm.sh.<tool>(args...)`: run `<tool>` directly, without a shell, in the working directory.
-- All arguments are strings.
-- Returns stdout.
-- A non-zero exit code raises with stderr.
-- Use `requires` to list external tools.
+- `gpm.sh.<tool>(args...)`: run `<tool>` directly, without a shell, in the working directory. All arguments must be strings.
+- Returns stdout; a non-zero exit code raises with stderr.
+- Declare required tools in `requires` to fail fast before execution.
 
 ## Editor Support
 
@@ -124,62 +169,10 @@ Everything lives on the global `gpm` table.
 - `~/.gpm/lib/meta.lua`: LuaLS annotations for the host API and handler contract.
 - `~/.gpm/.luarc.json`: LuaLS settings for `~/.gpm`.
 
-The definitions are also in [meta.lua](../assets/meta.lua).
+This gives you type checking and autocomplete out of the box in any editor using [lua-language-server](https://github.com/LuaLS/lua-language-server) or [emmylua-analyzer-rust](https://github.com/EmmyLuaLs/emmylua-analyzer-rust).
 
-See [architecture](./architecture.md) for host internals.
+## Examples
 
-## Commands
+- Template handler (demonstrates local path resolution and content-hash versioning): [handler_template.lua](../assets/handler_template.lua)
+- Community/author scripts: [8LWXpg/gpm-scripts](https://github.com/8LWXpg/gpm-scripts)
 
-```
-Usage: gpm handler <COMMAND>
-
-Commands:
-  add     Create a handler from the template [alias: a]
-  remove  Remove handlers and delete their scripts [alias: r]
-  list    List all handlers [alias: l]
-  help    Print this message or the help of the given subcommand(s)
-
-Options:
-  -h, --help  Print help
-```
-
-### `add`
-
-Create `~/.gpm/handlers/<NAME>.lua` from the template.
-Error if the handler already exists.
-
-```
-Usage: gpm handler add <NAME>
-
-Arguments:
-  <NAME>  Handler name; creates <home>/handlers/<NAME>.lua
-
-Options:
-  -h, --help  Print help
-```
-
-### `remove`
-
-Remove handler scripts, space separated.
-Missing handlers report an error.
-
-```
-Usage: gpm handler remove [NAMES]...
-
-Arguments:
-  [NAMES]...  Handler names
-
-Options:
-  -h, --help  Print help
-```
-
-### `list`
-
-List all handlers in `~/.gpm/handlers/`.
-
-```
-Usage: gpm handler list
-
-Options:
-  -h, --help  Print help
-```

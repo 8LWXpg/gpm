@@ -80,7 +80,6 @@ Options:
 - Delete `versions.toml`.
 - Remove the directory only if it is empty.
 - If a package fails to remove, keep the store and its registry entry.
-- Report unknown store names.
 
 ### `list`
 
@@ -93,25 +92,7 @@ Options:
   -h, --help  Print help
 ```
 
-## `versions.toml`
+## Packages
 
-The manifest records each package by id:
-
-```toml
-[packages.fzf]
-handler = "gh_tar"
-version = "0.55.0"
-
-[packages.fzf.options]
-repo = "junegunn/fzf"
-asset = "linux_amd64.tar.gz"
-```
-
-## Package Ids
-
-- A package id must be a single normal path component.
-- It must not be `versions.toml`.
-- The installed file or folder is `<store>/<id>`.
-
-Package commands are top-level commands.
-See [commands](./commands.md) for `add`, `remove`, `clone`, `update`, and `list`.
+Packages are stored as `<store>/<id>` and recorded in `versions.toml`.
+See [package](./package.md) for the manifest, package ids, and package commands.
