@@ -2,7 +2,6 @@
 name = "gpm"
 version = "1.0.0"
 edition = "2024"
-rust-version = "1.88.0"
 description = "A fully customizable general purpose package manager "
 readme = "README.md"
 repository = "https://github.com/8LWXpg/gpm"
@@ -33,5 +32,4 @@ which = "8.0.7"
 [profile.release]
 opt-level = "s"
 lto = true
-panic = "abort"
 codegen-units = 1

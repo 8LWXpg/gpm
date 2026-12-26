@@ -172,7 +172,7 @@ pub struct CloneArgs {
 
 	/// Destination directory [default: .]
 	#[clap(short, long, value_hint = ValueHint::DirPath)]
-	pub path: Option<PathBuf>,
+	pub dir: Option<PathBuf>,
 
 	/// Save the clone under this name instead of the package id
 	#[clap(long)]

@@ -11,6 +11,6 @@ pub fn clone(cmd: CloneArgs) -> Result<()> {
 		Manifest::check_id(name)?;
 	}
 	let reg = Registry::load()?;
-	reg.open(&cmd.store)?.clones(&cmd.ids, cmd.path, cmd.rename.as_deref());
+	reg.open(&cmd.store)?.clones(&cmd.ids, cmd.dir, cmd.rename.as_deref());
 	Ok(())
 }
