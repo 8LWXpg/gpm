@@ -1,14 +1,14 @@
 # Changelog
 
-## Unreleased
+## [1.0.0]
 
 ### Changed
 
-- Handlers are Lua scripts in `~/.gpm/handlers/`. The old shell handler format and `generate` command are removed.
-- `gpm store add` adopts an existing plain directory.
-- `gpm store remove` removes packages, deletes `versions.toml`, and removes the directory only if empty.
-- `gpm store remove` reports unknown store names.
-- Rewrote docs for Lua handlers and the current CLI.
+Reworked Entire API from Scratch
+
+- Changed concept names: store, handler, package.
+- Changed to Lua for scripting.
+
 
 ## [0.6.1]
 
