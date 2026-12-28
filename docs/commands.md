@@ -41,7 +41,6 @@ Created files and directories:
 - `~/.gpm/stores/`
 - `~/.gpm/lib/meta.lua`
 - `~/.gpm/.luarc.json`
-- `~/.gpm/.gitignore`
 
 ## Store
 
