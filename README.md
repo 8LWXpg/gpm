@@ -69,7 +69,7 @@ Stores are created in `~/.gpm/stores/my-store` by default. Pass `-p <PATH>` to s
 gpm handler add local
 ```
 
-This generates `~/.gpm/handlers/local.lua` from the [default template](./assets/handler_template.lua), which treats a local file or folder as the package source. See the [handler documentation](./docs/handler.md) for how to write a handler and full handler API.
+This generates `~/.gpm/handlers/local.lua` from the [default template](./assets/handler_template.lua), which treats a local file or folder as the package source. See the [handler documentation](./docs/handler.md) for how to write a handler and full handler API. or simply clone and modify my [handlers](https://github.com/8LWXpg/gpm-scripts/tree/main/handlers)
 
 ### 4. Add and Clone a Package
 
