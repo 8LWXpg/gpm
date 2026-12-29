@@ -4,11 +4,11 @@
 
 ### Changed
 
-Reworked Entire API from Scratch
+Rethink, Rework, Rebuild from scratch, please check [README](./README.md) for all the changes.
 
-- Changed concept names: store, handler, package.
+- Changed concept names: repository -> store, type -> handler.
 - Changed to Lua for scripting.
-
+- Dynamic shell completion that's actually useful.
 
 ## [0.6.1]
 
