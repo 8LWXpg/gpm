@@ -8,7 +8,7 @@ Rethink, Rework, Rebuild from scratch, please check [README](./README.md) for al
 
 - Changed concept names: repository -> store, type -> handler.
 - Changed to Lua for scripting.
-- Dynamic shell completion that's actually useful.
+- Dynamic shell completion that actually useful.
 
 ## [0.6.1]
 
